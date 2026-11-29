@@ -68,6 +68,30 @@ _DEFAULT_FONT_COLOR = "FF000000"
 # the whole table. On a big one it came back as "too large to display — open
 # the tree and click a branch", which is what the user had just done.
 _LOCUS_RE = re.compile(r"^\S+:\d+$")
+# A VP1 tree run writes its own SNP tables (VP1_cascade_table_nt.xlsx and the
+# aa one): the first column is `taxon`, the second the lineage, country and
+# year, and the site columns are `nt460` or `aa154`, positions in the VP1
+# alignment rather than on a genome.
+_VP1_SITE_RE = re.compile(r"^(?:nt|aa)\d+$")
+
+
+def _site_header(value) -> str | None:
+    """The header of a site column, or None for any other column.
+
+    A genome SNP table names its sites `contig:pos`; a VP1 table names them
+    `nt<pos>` or `aa<pos>`. Both shapes are SNP tables for the clade filter,
+    which only needs to know which columns hold calls."""
+    s = str(value).strip() if value is not None else ""
+    return s if s and (_LOCUS_RE.match(s) or _VP1_SITE_RE.match(s)) else None
+
+
+def _igv_locus(site: str) -> str | None:
+    """The site as a place IGV can go to, or None.
+
+    Only a genome coordinate qualifies. A VP1 alignment column is a position
+    in an alignment of many sequences, not on the reference any sample's reads
+    were mapped to, so a cell in a VP1 table is never an IGV target."""
+    return site if site and _LOCUS_RE.match(site) else None
 
 # --- Very large sheets -------------------------------------------------------
 #
@@ -174,9 +198,15 @@ def _strip_vcf_suffix(s: str) -> str:
     vSNP3 variant-alignment tables put names like
     `hCoV-19-deer-USA-IA-201788-2020-EPI_zc.vcf` in column 1. Step 1 sample
     directories are named after the bare stem.
+
+    An ONT sample's VCF is `<sample>_nanopore_zc.vcf`: vsnp3 adds the
+    `_nanopore` itself, and the Step 1 folder is still `<sample>`. Left in
+    place, the label matched the VCF database entry of the same spelling
+    before it ever reached the folder with the BAM, and every cell of the row
+    was drawn as calls-only.
     """
     out = s.strip()
-    for suffix in (".vcf.gz", ".vcf", "_zc"):
+    for suffix in (".vcf.gz", ".vcf", "_zc", "_nanopore"):
         if out.lower().endswith(suffix):
             out = out[: -len(suffix)]
     return out
@@ -833,9 +863,9 @@ def _detect_variant_table(ws) -> dict | None:
         v = cell.value
         if v is None:
             continue
-        s = str(v).strip()
-        if _LOCUS_RE.match(s):
-            positions[cell.column] = s
+        site = _site_header(v)
+        if site:
+            positions[cell.column] = site
     if len(positions) < 2:
         return None
     samples: dict[int, str] = {}
@@ -1582,9 +1612,9 @@ def render_window(
             # needs them (they arrive first, so a single pass is enough).
             if row_idx == 1 and project:
                 for col_idx, cell in enumerate(row, start=1):
-                    v = getattr(cell, "value", None)
-                    if v is not None and _LOCUS_RE.match(str(v).strip()):
-                        positions[col_idx] = str(v).strip()
+                    site = _site_header(getattr(cell, "value", None))
+                    if site:
+                        positions[col_idx] = site
 
             # Column 1 of a data row is the sample label.
             row_stem = ""
@@ -1636,6 +1666,7 @@ def render_window(
                 # carrying a duplicated href, onclick, title and target from
                 # every one of tens of thousands of cells.
                 if (row_stem and col_idx in positions
+                        and _igv_locus(positions[col_idx])
                         and "background-color" in inline):
                     has_bam = samples_with_bams is None or row_stem in samples_with_bams
                     has_vcf = (samples_with_vcfs is not None
@@ -1869,9 +1900,9 @@ def render_filtered_window(
                 cf_sheet.capture(row_idx, row)
             if row_idx == 1:
                 for col_idx, cell in enumerate(row, start=1):
-                    v = getattr(cell, "value", None)
-                    if v is not None and _LOCUS_RE.match(str(v).strip()):
-                        positions[col_idx] = str(v).strip()
+                    site = _site_header(getattr(cell, "value", None))
+                    if site:
+                        positions[col_idx] = site
                 if len(positions) < 2:
                     # Not a variant table — a clade filter is meaningless here.
                     not_variant_table = True
@@ -1970,7 +2001,8 @@ def render_filtered_window(
                 if rot_class:
                     classes.append(rot_class)
                 value = style_memo.value_html(cell)
-                if row_stem and col_idx in positions and colored:
+                if (row_stem and col_idx in positions and colored
+                        and _igv_locus(positions[col_idx])):
                     has_bam = samples_with_bams is None or row_stem in samples_with_bams
                     has_vcf = (samples_with_vcfs is not None
                                and row_stem in samples_with_vcfs)
@@ -2131,7 +2163,7 @@ def render_filtered_window(
     ]
     loci = {str(new_idx): positions[orig]
             for new_idx, orig in enumerate(kept_cols, start=1)
-            if orig in positions}
+            if orig in positions and _igv_locus(positions[orig])}
     style_css = "".join(f".{cls}{{{style}}}" for style, cls in style_classes.items())
     return {
         "unlinked": sorted(unlinked),
@@ -2812,6 +2844,7 @@ def xlsx_to_html(
                 vtable
                 and cell.row in vtable["samples"]
                 and cell.column in vtable["positions"]
+                and _igv_locus(vtable["positions"][cell.column])
                 and any("background-color" in p for p in inline_parts)
             ):
                 # Resolved once for the row above; the same stem decides
@@ -2856,7 +2889,8 @@ def xlsx_to_html(
     # unaffected either way: on this path every variant cell carries its own
     # anchor, which the delegated handler deliberately leaves alone.
     aids_ok = vtable is not None and not merged_skip and not merge_anchors
-    loci_map = ({str(c): locus for c, locus in vtable["positions"].items()}
+    loci_map = ({str(c): locus for c, locus in vtable["positions"].items()
+                 if _igv_locus(locus)}
                 if aids_ok else {})
     samples_list = row_samples_full if aids_ok else []
 

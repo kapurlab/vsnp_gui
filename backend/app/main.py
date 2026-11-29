@@ -12824,7 +12824,13 @@ def _igv_vcf_stems(vcf_source_dir: Path) -> set:
                 name = e.name
                 for suffix in ("_zc.vcf.gz", "_zc.vcf", ".vcf.gz", ".vcf"):
                     if name.endswith(suffix):
-                        out.add(name[: -len(suffix)])
+                        stem = name[: -len(suffix)]
+                        out.add(stem)
+                        # vsnp3 names an ONT sample's VCF <sample>_nanopore_zc.vcf;
+                        # the table renderer reduces such a row to <sample>, so
+                        # the set answers for that spelling too.
+                        if stem.endswith("_nanopore"):
+                            out.add(stem[: -len("_nanopore")])
                         break
     except OSError:
         pass

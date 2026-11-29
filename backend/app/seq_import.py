@@ -96,6 +96,11 @@ LEGACY_IMPORT_JSON = "fmdv_import.json"
 # minimum-depth rule (vsnp3 calls a position N under 10).
 READ_LEN = 250
 FRAGMENT = 400
+# A run of bases that are not A, C, G or T up to this long stays inside a
+# segment and goes into the reads as N; a longer run cuts the record. A VP1
+# record with three or four single Ns would otherwise fall into pieces too
+# short to make a read from, and most of it would get no reads at all.
+MAX_MASK_RUN = 10
 SIM_DEPTH = 100
 MIN_DEPTH, MAX_DEPTH = 1, 1000
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
@@ -507,11 +512,32 @@ def classify(length: int, mode: str = "fmdv") -> str:
     return "other"
 
 
+def read_segments(seq: str, max_mask: int = MAX_MASK_RUN) -> List[Tuple[int, str]]:
+    """The stretches of a sequence that reads are made from, as (offset, text).
+
+    Anything that is not A, C, G or T is a mask. A run of masks up to
+    `max_mask` long is kept inside its stretch as N, so a record with a few
+    scattered Ns or ambiguity codes stays in one piece; a longer run cuts the
+    record, and nothing is simulated across the cut."""
+    s = seq.upper()
+    out: List[Tuple[int, str]] = []
+    cut = re.compile(r"[^ACGT]{%d,}" % (max_mask + 1))
+    pos = 0
+    for m in list(cut.finditer(s)) + [None]:
+        end = m.start() if m else len(s)
+        chunk = re.sub(r"[^ACGT]", "N", s[pos:end])
+        text = chunk.strip("N")
+        if text:
+            out.append((pos + chunk.index(text[0]), text))
+        pos = m.end() if m else end
+    return out
+
+
 def simulatable_bases(seq: str, read_len: int = READ_LEN) -> int:
-    """Bases simulate_reads would actually sample: the runs of called bases
-    at least one read long. Everything else gets no reads and reads back as
-    zero coverage, so this is what a depth setting applies to."""
-    return sum(len(m.group(0)) for m in re.finditer(r"[ACGT]+", seq.upper()) if len(m.group(0)) >= read_len)
+    """Bases simulate_reads would actually sample: the called bases of every
+    stretch at least one read long. Everything else gets no reads and reads
+    back as zero coverage, so this is what a depth setting applies to."""
+    return sum(sum(1 for c in text if c != "N") for _, text in read_segments(seq) if len(text) >= read_len)
 
 
 def describe_records(records: List[Dict], mode: str = "fmdv") -> None:
@@ -531,8 +557,8 @@ def describe_records(records: List[Dict], mode: str = "fmdv") -> None:
                             if mode == "fmdv" else
                             f"{len(seq)} nt is under {READ_LEN}: too short to make a read from")
         elif mode != "fmdv" and not r["simulatable"]:
-            r["problem"] = (f"no run of {READ_LEN} called bases: every part of this record is too short "
-                            "or masked, so no read can be made from it")
+            r["problem"] = (f"no stretch of {READ_LEN} bases between masks longer than {MAX_MASK_RUN}: "
+                            "every part of this record is too short or masked, so no read can be made from it")
 
 
 def called_percent(seq: str) -> float:
@@ -848,45 +874,59 @@ def _write_fasta(path: Path, name: str, seq: str, width: int = 70) -> None:
 
 def simulate_reads(seq: str, name: str, r1: Path, r2: Path, read_len: int = READ_LEN,
                    fragment: int = FRAGMENT, depth: int = SIM_DEPTH, seed: Optional[int] = None) -> Dict:
-    """Perfect paired reads from a sequence, skipping every run of N.
+    """Perfect paired reads from a sequence, with N where the record has N.
 
-    The sequence is cut at any base that is not A, C, G or T; each remaining
-    segment of at least `read_len` is sampled with fragments of `fragment`
-    bases (or the whole segment when shorter) at `depth` fold, R1 the first
-    `read_len` of the fragment and R2 the reverse complement of its last
-    `read_len`. Quality is Phred 40 throughout. Masked regions therefore get no
-    reads at all: they read as zero coverage in the VCF and as N in the
-    consensus, which is what a masked consensus means. Every header carries
-    SIMULATED and the record it came from. Deterministic for a given name."""
+    The record is split by read_segments: a run of more than MAX_MASK_RUN
+    bases that are not A, C, G or T cuts it, a shorter run stays in place as
+    N. Each stretch of at least `read_len` is sampled at `depth` fold with
+    fragments drawn between `read_len` and `fragment` bases (or the whole
+    stretch when it is shorter), R1 the first `read_len` of the fragment and
+    R2 the reverse complement of its last `read_len`. The fragment length
+    varies because a stretch no longer than the fragment would otherwise give
+    every pair the same two ends, and vsnp3 reports depth from the
+    deduplicated BAM: a 347-base stretch sampled with one fixed fragment came
+    back as one read after markdup and a consensus with nothing called.
+
+    Quality is Phred 40 for a called base and Phred 2 for an N, so a caller
+    ignores the N and the position reads as N in the consensus, which is what
+    a masked base means. No base is ever invented over a mask, and a long mask
+    gets no reads at all. Every header carries SIMULATED and the record it
+    came from. Deterministic for a given name."""
     rng = random.Random(seed if seed is not None else int(hashlib.sha1(name.encode()).hexdigest()[:8], 16))
-    s = seq.upper()
-    segments = [m for m in re.finditer(r"[ACGT]+", s)]
-    qual = chr(33 + 40) * read_len
+    segments = read_segments(seq)
+    q_base, q_n = chr(33 + 40), chr(33 + 2)
+
+    def qual(piece: str) -> str:
+        return "".join(q_n if c == "N" else q_base for c in piece)
+
     n_pairs = 0
     covered = 0
+    masked = 0
     skipped = 0
     r1.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(r1, "wt", compresslevel=1) as f1, gzip.open(r2, "wt", compresslevel=1) as f2:
-        for m in segments:
-            seg = m.group(0)
+        for offset, seg in segments:
             L = len(seg)
             if L < read_len:
                 skipped += 1
                 continue
-            covered += L
-            frag = min(fragment, L)
+            covered += sum(1 for c in seg if c != "N")
+            masked += seg.count("N")
+            longest = min(fragment, L)
             pairs = max(1, round(L * depth / (2 * read_len)))
             for _ in range(pairs):
+                frag = rng.randint(read_len, longest)
                 start = rng.randint(0, L - frag)
                 piece = seg[start:start + frag]
                 a = piece[:read_len]
                 b = piece[-read_len:].translate(COMPLEMENT)[::-1]
                 n_pairs += 1
-                head = f"SIMULATED:{name}:{m.start() + start + 1}:{n_pairs}"
-                f1.write(f"@{head}/1 simulated from imported sequence, no real reads\n{a}\n+\n{qual[:len(a)]}\n")
-                f2.write(f"@{head}/2 simulated from imported sequence, no real reads\n{b}\n+\n{qual[:len(b)]}\n")
+                head = f"SIMULATED:{name}:{offset + start + 1}:{n_pairs}"
+                f1.write(f"@{head}/1 simulated from imported sequence, no real reads\n{a}\n+\n{qual(a)}\n")
+                f2.write(f"@{head}/2 simulated from imported sequence, no real reads\n{b}\n+\n{qual(b)}\n")
     return {"pairs": n_pairs, "read_length": read_len, "fragment": fragment, "depth": depth,
-            "covered_bases": covered, "segments": len(segments), "segments_too_short": skipped,
+            "covered_bases": covered, "masked_in_reads": masked,
+            "segments": len(segments), "segments_too_short": skipped,
             "r1": str(r1), "r2": str(r2)}
 
 
@@ -931,8 +971,9 @@ def write_sample(entry: Dict, project_dir: Path, mode: str = "fmdv", depth: int 
         "called_percent": called_percent(seq), "class": entry.get("class"),
         "panel_hit": entry.get("panel_hit"),
         "metadata": meta,
-        "note": ("Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, none over N, "
-                 f"{sim['depth'] if sim else depth}-fold): depth, mapping rate and QC describe the simulation, "
+        "note": ("Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the "
+                 f"record has N and nothing across a longer mask, {sim['depth'] if sim else depth}-fold): "
+                 "depth, mapping rate and QC describe the simulation, "
                  "not a sample."
                  if reads == "simulated" else
                  "Imported sequence, no reads. Typed and placed on the VP1 tree like a sample; "

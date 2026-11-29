@@ -352,34 +352,76 @@ def test_import_record_read_under_either_name():
         check([p.parent.name for p in si.import_json_files(step1)], ["new", "old"], "both are listed, in sample order")
 
 
-def test_simulator_skips_n():
+def test_simulator_skips_long_masks_and_keeps_short_ones():
     import gzip
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        # 2,000 called bases, a 30-N mask, 1,500 called bases, a short 100-base island after more N
-        seq = GENOME[:2000] + "N" * 30 + GENOME[2000:3500] + "N" * 5 + GENOME[3500:3600]
+        # 2,000 called bases, a 30-N mask (a cut), 1,500 called bases, a 5-N
+        # mask (kept as N in the reads), a 100-base tail, a 40-N mask, a
+        # 100-base island too short for a read on its own
+        seq = (GENOME[:2000] + "N" * 30 + GENOME[2000:3500] + "N" * 5 + GENOME[3500:3600]
+               + "N" * 40 + GENOME[3600:3700])
         r1, r2 = root / "x_R1.fastq.gz", root / "x_R2.fastq.gz"
         stats = si.simulate_reads(seq, "x", r1, r2, depth=20)
-        check(stats["covered_bases"], 3500, "only the two long segments are covered")
+        check(stats["segments"], 3, "two long masks cut the record into three stretches")
+        check(stats["covered_bases"], 3600, "the called bases of the two long stretches are covered")
+        check(stats["masked_in_reads"], 5, "the short mask travels in the reads as N")
         check(stats["segments_too_short"], 1, "the 100-base island is skipped")
+        check(si.simulatable_bases(seq), 3600, "the preview figure agrees")
         with gzip.open(r1, "rt") as f1, gzip.open(r2, "rt") as f2:
             a = f1.read().splitlines(); b = f2.read().splitlines()
         reads1 = a[1::4]; reads2 = b[1::4]
+        quals1 = a[3::4]
         check(len(reads1), stats["pairs"], "R1 count")
         check(len(reads2), stats["pairs"], "R2 count")
-        check(all("N" not in r for r in reads1 + reads2), True, "no read carries an N")
         check(all(len(r) <= 250 for r in reads1), True, "read length")
         check(a[0].startswith("@SIMULATED:x:"), True, "header says simulated")
-        # Every R1 is a substring of a called segment, never spanning the mask.
-        segs = [GENOME[:2000], GENOME[2000:3500]]
-        check(all(any(r in sg for sg in segs) for r in reads1), True, "reads lie within called segments")
+        # Every R1 is a substring of a stretch, never spanning a cut; an N in
+        # a read is the record's own N and carries Phred 2.
+        segs = [GENOME[:2000], GENOME[2000:3500] + "N" * 5 + GENOME[3500:3600]]
+        check(all(any(r in sg for sg in segs) for r in reads1), True, "reads lie within the stretches")
+        with_n = [(r, q) for r, q in zip(reads1, quals1) if "N" in r]
+        check(len(with_n) > 0, True, "some reads carry the short mask")
+        check(all(q[i] == "#" for r, q in with_n for i, c in enumerate(r) if c == "N"), True, "an N has Phred 2")
+        check(all(q[i] == "I" for r, q in with_n for i, c in enumerate(r) if c != "N"), True, "a called base has Phred 40")
+        check(all("NNNNNN" not in r for r in reads1 + reads2), True, "no read spans a long mask")
         rc = str.maketrans("ACGT", "TGCA")
-        check(all(any(r.translate(rc)[::-1] in sg for sg in segs) for r in reads2), True, "R2 is the reverse complement of called sequence")
-        # depth about right: pairs * 2 * 250 / 3500 ~ 20
-        check(abs(stats["pairs"] * 500 / 3500 - 20) < 1.0, True, "depth near the target")
+        check(all(any(r.translate(rc)[::-1] in sg for sg in segs) for r in reads2), True, "R2 is the reverse complement of the stretch")
+        # depth about right: pairs * 2 * 250 / 3605 ~ 20
+        check(abs(stats["pairs"] * 500 / 3605 - 20) < 1.0, True, "depth near the target")
         # deterministic
         stats2 = si.simulate_reads(seq, "x", root / "y_R1.fastq.gz", root / "y_R2.fastq.gz", depth=20)
         check(gzip.open(root / "y_R1.fastq.gz", "rt").read() == gzip.open(r1, "rt").read(), True, "same name, same reads")
+
+
+def test_simulator_short_record_with_scattered_n():
+    """A 642-base VP1 with four single Ns, as a Sanger-derived record often is.
+    Before, each N cut the record and only the 347-base head was long enough
+    for a read; and that head, sampled with one fixed fragment, gave every
+    pair the same ends, so markdup left one read and nothing was called."""
+    import gzip
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        vp1 = GENOME[3000:3642]
+        seq = vp1[:347] + "N" + vp1[348:416] + "N" + vp1[417:425] + "N" + vp1[426:470] + "N" + vp1[471:]
+        r1, r2 = root / "v_R1.fastq.gz", root / "v_R2.fastq.gz"
+        stats = si.simulate_reads(seq, "v", r1, r2, depth=100)
+        check(stats["segments"], 1, "single Ns do not cut the record")
+        check(stats["covered_bases"], 638, "every called base is covered")
+        check(stats["masked_in_reads"], 4, "the four Ns ride along")
+        check(stats["segments_too_short"], 0, "nothing is skipped")
+        with gzip.open(r1, "rt") as f1, gzip.open(r2, "rt") as f2:
+            a = f1.read().splitlines(); b = f2.read().splitlines()
+        reads1 = a[1::4]; reads2 = b[1::4]
+        # The pairs differ in their ends, so deduplication cannot remove them all.
+        ends = {(x[:20], y[:20]) for x, y in zip(reads1, reads2)}
+        check(len(ends) > stats["pairs"] // 2, True, f"{len(ends)} distinct pairs of ends among {stats['pairs']} pairs")
+        # And the stretch no longer than the fragment is sampled all the way along.
+        starts = {int(h.split(":")[2]) for h in a[0::4]}
+        check(min(starts) <= 5, True, f"reads start near the first base (earliest {min(starts)})")
+        check(len(starts) > 50, True, f"{len(starts)} distinct start positions")
+        # A fixed stretch shorter than the fragment: every fragment is still at most the stretch.
+        check(all(len(r) == 250 for r in reads1), True, "full-length reads")
 
 
 def test_fetch_cache_and_errors():

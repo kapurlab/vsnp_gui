@@ -104,7 +104,12 @@ away. So a genome-class record becomes simulated paired reads in
 `download/`, with two provisos. The simulator is ours, not vsnp3's:
 `vsnp3_fasta_to_fastq.py` replaces every N and ambiguity code with a
 random base, so a masked consensus would come out as SNP clusters; ours
-cuts at every non-ACGT base and simulates nothing across the cut. And the
+carries a short mask (up to ten bases that are not A, C, G or T) into the
+reads as N at Phred 2, so the position reads back as N, and cuts the record
+at a longer mask, simulating nothing across the cut. Fragments vary between
+the read length and 400 bases rather than being one fixed size: a stretch no
+longer than the fragment would otherwise give every pair the same two ends,
+and vsnp3 takes its depth after duplicate removal. And the
 provenance has to travel: every read header says `SIMULATED`,
 `fmdv_import.json` says `reads: simulated`, the Results row is badged and
 its QC reads "n/a", because depth, mapping rate and coverage describe the

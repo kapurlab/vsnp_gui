@@ -263,7 +263,7 @@ export default function FmdvVp1Results({
                 their own names and are highlighted when the viewer opens.
               </p>
               <p className="vp1-use">
-                Built with {info?.tree || "RAxML"} from a {info?.aligner || "mafft"} alignment, {info?.bootstraps ?? 100} bootstraps.
+                Built with {info?.tree || "RAxML"}{info?.tree_model ? ` under ${info.tree_model}` : ""} from a {info?.aligner || "mafft"} alignment, {info?.bootstraps ?? 100} bootstraps{info?.tree_mode ? ` (the ${info.tree_mode} run)` : ""}.
                 {tables?.neighbourhood_tree ? ` The thinned tree shows ${tables.neighbourhood_tree.leaves} of ${tables.neighbourhood_tree.full_tree_leaves} sequences: ${tables.neighbourhood_tree.samples} of your samples, ${tables.neighbourhood_tree.neighbourhood} close relatives and ${tables.neighbourhood_tree.lineage_representatives} stand-ins for the other lineages. Branch lengths are the full tree's.` : ""}
               </p>
             </details>

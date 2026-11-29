@@ -6,7 +6,7 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 from pathlib import Path
 from urllib.parse import quote
-from typing import List, Optional, Dict, Any, Set, Tuple
+from typing import List, Literal, Optional, Dict, Any, Set, Tuple
 import zipfile
 import csv
 import fnmatch
@@ -6637,10 +6637,73 @@ def _fmdv_tree_env() -> Dict[str, Any]:
             "tree_tool": Path(tree_tool).name if tree_tool else "", "ready": bool(mafft and tree_tool)}
 
 
+# How bin/fmdv_vp1_tree.py runs RAxML in each mode, and the bootstrap count a
+# mode runs when the request names none. The script holds the same two tables
+# (TREE_MODES, DEFAULT_BOOTSTRAPS); test_fmdv_vp1_tree_mode.py keeps them equal.
+# "fast" is the rapid bootstrap under the CAT approximation (-f a -m GTRCAT),
+# RAxML's own recommended mode for large alignments; "thorough" is the same
+# run under GTRGAMMA. On a 230-leaf VP1 alignment on a 128-thread server the
+# thorough tree with 100 bootstraps took 151 s against 70 s for the fast tree
+# with 50 and 29 s with 20; the slower demonstration site is about 4.6 times
+# slower on the same alignments.
+_VP1_TREE_MODELS: Dict[str, str] = {"fast": "GTRCAT", "thorough": "GTRGAMMA"}
+_VP1_TREE_BOOTSTRAPS: Dict[str, int] = {"fast": 50, "thorough": 100}
+_VP1_TREE_MAX_BOOTSTRAPS = 1000
+# RAxML threads for one tree: half the machine's cores, two at the least (the
+# PTHREADS binary refuses one) and this many at the most. A VP1 alignment is
+# about 900 columns, and RAxML's manual asks for one thread per 500 or so
+# alignment patterns, so past this more threads add synchronisation and no
+# speed: the fast tree of the 230-leaf alignment above took 123 s with 2
+# threads, 87 s with 4, 70 s with 8 and 132 s with 16. A tree on a shared
+# server also should not take every core. The same rule as the QC scan's
+# worker pool (app.qc_scan), which halves the cores.
+_VP1_TREE_MAX_THREADS = 8
+
+
 class FmdvVp1TreeRequest(BaseModel):
     serotype: Optional[str] = None   # one serotype, or empty for every sample with VP1
-    bootstraps: int = 100
+    mode: Literal["fast", "thorough"] = "fast"   # fast: GTRCAT rapid bootstrap; thorough: GTRGAMMA
+    bootstraps: Optional[int] = None  # None: the mode's default (fast 50, thorough 100); 0 for a best tree only
     min_called: float = 50.0         # skip samples with less of VP1 called
+
+
+def _vp1_tree_threads(cores: Optional[int] = None, budget: Optional[int] = None) -> int:
+    """How many threads RAxML gets for a VP1 tree on this machine.
+
+    Half the cores, between 2 and _VP1_TREE_MAX_THREADS. Inside a core budget
+    the launcher gave (BDTOOLS_SESSION_CORES) the budget itself is the
+    ceiling: os.cpu_count() is the whole node, and eight threads inside a
+    four-core allocation make the build slower, not faster."""
+    if cores is None:
+        cores = os.cpu_count() or 1
+    if budget is None:
+        try:
+            budget = int(os.environ.get("BDTOOLS_SESSION_CORES", "") or 0)
+        except ValueError:
+            budget = 0
+    threads = max(2, min(_VP1_TREE_MAX_THREADS, cores // 2))
+    if budget and budget > 0:
+        threads = min(threads, max(2, budget))
+    return threads
+
+
+def _vp1_tree_bootstraps(payload: FmdvVp1TreeRequest) -> int:
+    """The bootstrap count a request asks for: the mode's default when it
+    names none, otherwise its own count between 0 and _VP1_TREE_MAX_BOOTSTRAPS."""
+    if payload.bootstraps is None:
+        return _VP1_TREE_BOOTSTRAPS[payload.mode]
+    return max(0, min(_VP1_TREE_MAX_BOOTSTRAPS, int(payload.bootstraps)))
+
+
+def _vp1_tree_script_args(payload: FmdvVp1TreeRequest, threads: int, min_called: float) -> List[str]:
+    """The arguments after --project and --lib that the request adds to
+    bin/fmdv_vp1_tree.py."""
+    args = ["--threads", str(threads), "--mode", payload.mode,
+            "--bootstraps", str(_vp1_tree_bootstraps(payload)), "--min-called", f"{min_called:g}"]
+    sero = (payload.serotype or "").strip().upper()
+    if sero:
+        args += ["--serotype", sero]
+    return args
 
 
 class FmdvVp1TypeRequest(BaseModel):
@@ -6713,23 +6776,15 @@ def fmdv_vp1_tree(project: str, payload: FmdvVp1TreeRequest):
             "Run Step 1 first; samples with little VP1 coverage are left out of the tree."))
     script = Path(__file__).resolve().parent.parent.parent / "bin" / "fmdv_vp1_tree.py"
     (project_dir / "step2").mkdir(parents=True, exist_ok=True)
-    # The session's own core budget when the launcher gave one: os.cpu_count()
-    # is the whole node, and eight threads inside a four-core allocation make
-    # the build slower, not faster.
-    try:
-        budget = int(os.environ.get("BDTOOLS_SESSION_CORES", "") or 0)
-    except ValueError:
-        budget = 0
-    threads = max(1, min(8, budget or os.cpu_count() or 1))
-    parts = [sys.executable, "-u", str(script), "--project", str(project_dir), "--lib", str(_fmdv_lib(cfg)),
-             "--threads", str(threads),
-             "--bootstraps", str(max(0, int(payload.bootstraps))), "--min-called", f"{min_called:g}"]
-    if sero:
-        parts += ["--serotype", sero]
+    threads = _vp1_tree_threads()
+    parts = [sys.executable, "-u", str(script), "--project", str(project_dir), "--lib", str(_fmdv_lib(cfg))]
+    parts += _vp1_tree_script_args(payload, threads, min_called)
     command = " ".join(shlex.quote(part) for part in parts)
     job_id = job_manager.start_job(name="fmdv_vp1_tree", command=command,
                                    cwd=Path(__file__).resolve().parent.parent, env={"PATH": env["path"]})
-    return {"job_id": job_id, "serotype": sero, "samples": usable, "tree_tool": env["tree_tool"]}
+    return {"job_id": job_id, "serotype": sero, "samples": usable, "tree_tool": env["tree_tool"],
+            "mode": payload.mode, "model": _VP1_TREE_MODELS[payload.mode],
+            "bootstraps": _vp1_tree_bootstraps(payload), "threads": threads}
 
 
 @app.get("/api/projects/{project}/fmdv/vp1_tree/progress")

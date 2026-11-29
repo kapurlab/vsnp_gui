@@ -885,13 +885,35 @@ collects every sample's `_VP1.fasta` with at least 50% of VP1 called
 (`--min-called`), adds the 79-genome VP1 panel (restricted to the serotype
 when one is given) and, when present, `lib/vp1_context/<SEROTYPE>.fasta`,
 the GenBank comparator set for that serotype (below). It aligns with mafft
-and builds the tree with
-raxmlHPC (GTRGAMMA, 100 rapid bootstraps; the vsnp3 env has it), falling
-back to iqtree then FastTree. Output goes to
+and builds the tree with raxmlHPC (the vsnp3 env has it), falling back to
+iqtree then FastTree. Output goes to
 `step2/<stamp>_VP1-tree[-SEROTYPE]/VP1/` with `VP1_input.fasta`,
 `VP1_aligned.fasta`, `VP1_<stamp>.tre` and `vp1_tree.json`, plus a
 `run_metadata.json` with `status: ok`, so the folder appears in the Step 2
 run list and the tree viewer shows it like any other group.
+
+RAxML runs in one of two modes, `--mode fast` (the default) or `--mode
+thorough`. Both are RAxML's rapid bootstrap plus best-tree search (`-f a`).
+The fast run uses the CAT approximation of rate heterogeneity (`-m GTRCAT`),
+the mode RAxML's manual recommends for large alignments: the bootstrap
+replicates and the tree search run under CAT and the final tree is scored
+under GAMMA. The thorough run searches under `-m GTRGAMMA`. Each mode has
+its own default bootstrap count, 50 for fast and 100 for thorough, and
+`--bootstraps` overrides it (0 builds the best tree alone). On a 230-sequence
+serotype A alignment of 960 columns on a 128-thread server with 8 threads,
+the thorough run took 151 s and the fast run 29 s with 20 bootstraps, 70 s
+with 50 and 103 s with 100; of the thorough tree's 121 splits with support
+of 70 or more, the fast tree with 50 bootstraps held 111 at that support and
+119 at any support. The site used for demonstrations runs the same
+alignments about 4.6 times slower, which put the thorough tree past ten
+minutes and the fast one near five. The mode, the model and the bootstrap
+count are recorded in `vp1_tree.json` (`tree_mode`, `tree_model`,
+`bootstraps`), in the run's `run_metadata.json` and in the reference label
+the Step 2 run list shows, and the sample and run reports name them with the
+tree. RAxML's thread count follows the machine: half the cores, between 2
+and 8, and never more than a session's core budget (`BDTOOLS_SESSION_CORES`).
+The cap is where the alignment stops rewarding threads: the same fast tree
+took 123 s with 2 threads, 87 s with 4, 70 s with 8 and 132 s with 16.
 
 mafft is not in the vsnp3 env and that env is not changed. The fork has its
 own `conda_setup/fmdv_environment.yml` (mafft, iqtree, seqkit):
@@ -902,8 +924,13 @@ with that instruction.
 In the GUI the same run is the "Build VP1 tree" button under the scope
 picker in the Step 1 pane. Its serotype list is the serotypes Step 1 placed
 samples on, with counts; one serotype per tree, since VP1 of two serotypes
-does not align in a way that means anything. `POST
-/api/projects/<p>/fmdv/vp1_tree` starts the script as a background job with
+does not align in a way that means anything. Beside it a Tree control
+offers Fast (GTRCAT) or Thorough (GTRGAMMA) and the bootstrap count, which
+picking a mode sets to that mode's default. `POST
+/api/projects/<p>/fmdv/vp1_tree` takes `serotype`, `mode` (`fast` or
+`thorough`), `bootstraps` (omitted: the mode's default) and `min_called`,
+answers with the model, count and thread count it chose, and
+starts the script as a background job with
 the env's `bin` first on PATH, then the backend's own (raxmlHPC). The
 backend finds that env as `<conda base>/envs/fmdv_gui` (CONDA_EXE's base,
 then miniforge3, miniconda3, anaconda3, mambaforge under the home

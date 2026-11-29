@@ -160,7 +160,8 @@ def main() -> int:
             svg = R.tree_svg(tre.read_text(), set(in_run))
         except Exception as e:
             svg = f"<p class='muted'>Tree could not be drawn: {esc(e)}</p>"
-        h.append(f"<h2>{esc(sero)} samples among their relatives</h2><div class='small muted'>VP1 tree run {esc(run.name)}: the samples (highlighted), every record within 3% of each, and one record per other {esc(sero)} topotype. Midpoint-rooted; bootstrap 50 and over shown. Labels: lineage|country|year|accession.</div><div>{svg}</div>")
+        method = R.tree_method_text(R.load_json(run / "VP1" / "vp1_tree.json"))
+        h.append(f"<h2>{esc(sero)} samples among their relatives</h2><div class='small muted'>VP1 tree run {esc(run.name)} ({esc(method)}): the samples (highlighted), every record within 3% of each, and one record per other {esc(sero)} topotype. Midpoint-rooted; bootstrap 50 and over shown. Labels: lineage|country|year|accession.</div><div>{svg}</div>")
     if not runs and rows:
         h.append("<h2>Trees</h2><p class='muted'>No VP1 tree has been built for this project yet; build one per serotype from the Step 2 VP1 tab and this report is rewritten.</p>")
 

@@ -90,8 +90,28 @@ def _igv_locus(site: str) -> str | None:
 
     Only a genome coordinate qualifies. A VP1 alignment column is a position
     in an alignment of many sequences, not on the reference any sample's reads
-    were mapped to, so a cell in a VP1 table is never an IGV target."""
+    were mapped to, so on its own it names no place; a site resolver
+    (vp1_sites) can still map it per sample, see _cell_locus."""
     return site if site and _LOCUS_RE.match(site) else None
+
+
+def _cell_locus(row_stem: str, site: str, site_resolver) -> tuple[str | None, str]:
+    """(locus, extra cell attributes) for a coloured cell of `row_stem` at `site`.
+
+    A genome site is its own locus and needs no attributes: the page's click
+    handler reads the locus off the column. A site a resolver maps, such as a
+    VP1 column taken back to the sample's own reference, differs from row to
+    row, so the cell carries it as ``data-locus`` with the mapping as its
+    hover text, and the handler prefers that to the column's entry."""
+    locus = _igv_locus(site)
+    if locus or not site_resolver:
+        return locus, ""
+    hit = site_resolver(row_stem, site)
+    if not hit:
+        return None, ""
+    locus, note = hit
+    return locus, (f' data-locus="{html.escape(locus, quote=True)}"'
+                   f' title="{html.escape(note, quote=True)}"')
 
 # --- Very large sheets -------------------------------------------------------
 #
@@ -892,8 +912,12 @@ def _igv_cell_html(
     locus: str,
     this_loadable: bool = True,
     this_calls_only: bool = False,
+    note: str = "",
 ) -> str:
     """Wrap a variant cell's value in a full-cell IGV-launch anchor.
+
+    ``note``, when given, is the hover text instead of the plain "Open … at
+    locus": a VP1 table cell says which VP1 base of the sample the locus is.
 
     The whole cell is clickable — clicking anywhere in a colored variant
     cell opens the row's sample in IGV at this locus. (Previously a small
@@ -945,6 +969,8 @@ def _igv_cell_html(
     else:
         cls = "xlsx-igv-cell"
         title = f"Open {html.escape(this_stem)} in IGV at {html.escape(locus)}"
+    if note:
+        title = html.escape(note, quote=True)
     return (
         f'<a class="{cls}" href="{html.escape(this_href, quote=True)}" '
         f'target="vsnp_igv" rel="noopener" onclick="{onclick}" '
@@ -1526,8 +1552,15 @@ def render_window(
     max_rows: int,
     max_table_bytes: int = None,
     aliases=None,
+    site_resolver=None,
 ) -> str:
     """Render a bounded window of a very large sheet in one streaming pass.
+
+    ``site_resolver``, when given, is called as ``(row_stem, site)`` for a
+    coloured cell whose site is not a genome locus (a VP1 table's `nt460`)
+    and answers ``(locus, hover text)`` or None: see vp1_sites. A hit makes
+    the cell an IGV target carrying its own locus, since on such a table the
+    locus differs from row to row.
 
     Same per-cell appearance and same IGV behaviour as the full renderer — it
     reuses the identical style/value/link helpers, which all work on
@@ -1665,9 +1698,12 @@ def render_window(
                 # out from the cell's position — which removes an anchor
                 # carrying a duplicated href, onclick, title and target from
                 # every one of tens of thousands of cells.
-                if (row_stem and col_idx in positions
-                        and _igv_locus(positions[col_idx])
-                        and "background-color" in inline):
+                site_attrs = ""
+                locus = None
+                if row_stem and col_idx in positions and "background-color" in inline:
+                    locus, site_attrs = _cell_locus(
+                        row_stem, positions[col_idx], site_resolver)
+                if locus:
                     has_bam = samples_with_bams is None or row_stem in samples_with_bams
                     has_vcf = (samples_with_vcfs is not None
                                and row_stem in samples_with_vcfs)
@@ -1683,7 +1719,7 @@ def render_window(
                         calls_only.add(row_stem)
                     else:
                         classes.append("xlsx-variant")
-                attrs = f' class="{" ".join(classes)}"' if classes else ""
+                attrs = (f' class="{" ".join(classes)}"' if classes else "") + site_attrs
                 cells.append(f"<td{attrs}>{value}</td>")
             rows_cells.append(cells)
             bytes_so_far += sum(len(c) for c in cells)
@@ -1760,7 +1796,7 @@ def render_window(
         # Per-row sample stem and per-column locus, so the delegated IGV click
         # handler can resolve a cell without any per-cell markup.
         "row_samples": row_samples,
-        "loci": {str(k): v for k, v in positions.items()},
+        "loci": {str(k): v for k, v in positions.items() if _igv_locus(v)},
         "project": project or "",
     }
 
@@ -1778,6 +1814,7 @@ def render_filtered_window(
     max_rows: int,
     max_table_bytes: int = None,
     aliases=None,
+    site_resolver=None,
 ) -> dict:
     """Render a SNP table subset to a tree clade, in one streaming pass.
 
@@ -2001,8 +2038,12 @@ def render_filtered_window(
                 if rot_class:
                     classes.append(rot_class)
                 value = style_memo.value_html(cell)
-                if (row_stem and col_idx in positions and colored
-                        and _igv_locus(positions[col_idx])):
+                site_attrs = ""
+                locus = None
+                if row_stem and col_idx in positions and colored:
+                    locus, site_attrs = _cell_locus(
+                        row_stem, positions[col_idx], site_resolver)
+                if locus:
                     has_bam = samples_with_bams is None or row_stem in samples_with_bams
                     has_vcf = (samples_with_vcfs is not None
                                and row_stem in samples_with_vcfs)
@@ -2018,7 +2059,7 @@ def render_filtered_window(
                         calls_only.add(row_stem)
                     else:
                         classes.append("xlsx-variant")
-                attrs = f' class="{" ".join(classes)}"' if classes else ""
+                attrs = (f' class="{" ".join(classes)}"' if classes else "") + site_attrs
                 cells.append(f"<td{attrs}>{value}</td>")
             kept_frags.append(cells)
             kept_rows.append(row_idx)
@@ -2684,6 +2725,7 @@ def xlsx_to_html(
     max_rows: int = DEFAULT_MAX_ROWS,
     download_href: str | None = None,
     aliases=None,
+    site_resolver=None,
 ) -> str:
     """Render the first (active) sheet of an xlsx file as a self-contained HTML page.
 
@@ -2840,13 +2882,20 @@ def xlsx_to_html(
             # (cell_inner wraps the value in an anchor); other cells render
             # their value bare.
             cell_inner = value
+            cell_locus, cell_note = None, ""
             if (
                 vtable
                 and cell.row in vtable["samples"]
                 and cell.column in vtable["positions"]
-                and _igv_locus(vtable["positions"][cell.column])
                 and any("background-color" in p for p in inline_parts)
             ):
+                site = vtable["positions"][cell.column]
+                cell_locus = _igv_locus(site)
+                if not cell_locus and site_resolver and row_stem_here:
+                    hit = site_resolver(row_stem_here, site)
+                    if hit:
+                        cell_locus, cell_note = hit
+            if cell_locus:
                 # Resolved once for the row above; the same stem decides
                 # loadability, the IGV track id and the row's entry in SAMPLES.
                 row_stem = row_stem_here
@@ -2862,9 +2911,10 @@ def xlsx_to_html(
                     value,
                     project=project,
                     this_stem=row_stem,
-                    locus=vtable["positions"][cell.column],
+                    locus=cell_locus,
                     this_loadable=this_loadable,
                     this_calls_only=this_calls_only,
+                    note=cell_note,
                 )
                 classes.append("xlsx-variant")
                 # Re-emit class attr — `attrs` already had it baked in above
@@ -3306,7 +3356,9 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     var rowIdx = tr.rowIndex;
     var colIdx = td.cellIndex + 1;
     var sample = SAMPLES[rowIdx];
-    var locus = LOCI[String(colIdx)];
+    // A cell that carries its own locus (a VP1 table, mapped per sample)
+    // wins over the column's entry, which such a table does not have.
+    var locus = td.getAttribute("data-locus") || LOCI[String(colIdx)];
     if (!sample || !locus) return;
     var url = "../../../?view=igv&tracks=" + encodeURIComponent(PROJECT + ":" + sample)
             + "&locus=" + encodeURIComponent(locus);

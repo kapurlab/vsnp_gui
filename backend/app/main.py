@@ -12237,7 +12237,7 @@ def bootstrap():
 # about the deployment was wrong.
 #
 # So: if a change alters a single byte of rendered preview HTML, bump this.
-_XLSX_RENDER_VERSION = "22"  # 22: VP1 site headers are sites, _nanopore rows resolve to the sample (21: "Download define filter" in the bar (20: "Add defining SNP…" and "Filter samples…" (19: the filter panel takes its rationale inline, no pop-ups (18: "Filter positions…" picks headers for the group's filter (17: column window)
+_XLSX_RENDER_VERSION = "23"  # 23: VP1 table cells carry a per-sample locus (22: VP1 site headers are sites, _nanopore rows resolve to the sample (21: "Download define filter" in the bar (20: "Add defining SNP…" and "Filter samples…" (19: the filter panel takes its rationale inline, no pop-ups (18: "Filter positions…" picks headers for the group's filter (17: column window)
 #                                  (the windows themselves did not change — the ETag had to, so a
 #                                  browser holding the old page does not keep it on a 304)
 #                              16: windows record the rows drawn without reads; sample sets left the key
@@ -12973,11 +12973,18 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
     # across previews by file identity), and folded into the cache key because
     # it decides which cells become IGV links.
     aliases = _project_aliases(project_dir, cfg)
+    # A VP1 tree run's table: its sites are alignment columns, which the
+    # resolver takes back to each sample's own reference so a cell can still
+    # open IGV (vp1_sites). None for every other table.
+    from app import vp1_sites
+    vp1_map = vp1_sites.for_table(target, project_dir)
+    site_resolver = vp1_map.resolve if vp1_map else None
     cached = _xlsx_cache_path(
         target, project,
         extra=("|".join(filter(None, [
             f"sel:{selection}" if selection_samples is not None else "",
             _aliases_fingerprint(project_dir, cfg),
+            vp1_map.fingerprint() if vp1_map else "",
         ]))),
     )
     # The cache file's hash NAME encodes every input that can change the
@@ -13049,7 +13056,7 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
                     target, rows, cols, None, project,
                     samples_with_bams, samples_with_vcfs, selection_samples,
                     xlsx_html.DEFAULT_MAX_CELLS, xlsx_html.DEFAULT_MAX_ROWS,
-                    aliases=aliases,
+                    aliases=aliases, site_resolver=site_resolver,
                 )
             elif rows * cols <= xlsx_html.STREAM_ABOVE_CELLS:
                 # Small sheet: the original full-fidelity renderer, unchanged,
@@ -13059,7 +13066,7 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
                     samples_with_bams=samples_with_bams,
                     samples_with_vcfs=samples_with_vcfs,
                     download_href=download_href,
-                    aliases=aliases,
+                    aliases=aliases, site_resolver=site_resolver,
                 ))
             else:
                 # It fits, so render ALL of it — every row and every column.
@@ -13071,7 +13078,7 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
                     target, rows, cols, None, project,
                     samples_with_bams, samples_with_vcfs,
                     xlsx_html.FULL_VIEW_MAX_CELLS, rows,
-                    aliases=aliases,
+                    aliases=aliases, site_resolver=site_resolver,
                 )
         except xlsx_html.FilterMatchError as e:
             # Also a page: this is the one a real name mismatch between the tree

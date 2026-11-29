@@ -715,6 +715,25 @@ lookups inside a resolved folder use the folder's own name, so the stats
 workbook, the BAM, the reads ticket, the VCF editor and the variant lookup
 all answer for the label the tables use.
 
+**IGV from a VP1 table.** The site tables of a VP1 tree run
+(`VP1_cascade_table_nt.xlsx` and the sorted and amino acid ones) name their
+columns `nt<pos>`, the first row's VP1 position with gaps removed, or
+`aa<k>`, codon k on the alignment frame. Neither is a place on a genome, and
+each sample's reads were mapped to its own lineage genome, so a column has no
+single locus. A sample row's cell still opens IGV: the column is taken back
+to the alignment through the first row, to the sample's own VP1 position by
+counting the bases it has up to that column, and to its reference through
+the span its `<sample>_VP1.fasta` header gives (`VP1 <contig>:<start>-<end>`,
+written by `fmdv_consensus.py` from the reference-length consensus). The
+cell's hover text says which VP1 base of the sample the locus is, and a
+codon opens as a three-base range. Each click opens that sample's own
+reference, so two samples of different lineages cannot share one IGV
+window, as the viewer already says. Rows that are not project samples (the
+library genomes and typing set records in the neighbourhood) have no reads
+here and stay plain. A clade picked on the VP1 tree trims these tables like
+any other; the column choice keeps every site where a selected sample has a
+call, since the tables have no root row to compare against.
+
 ## Chooser test set
 
 `~/fmdv_run_test` on WGS3 also holds `20261114_FMDV_run2` and

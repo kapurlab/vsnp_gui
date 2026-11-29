@@ -1,9 +1,10 @@
 # Importing sequences into FMDV mode
 
 > **Since v0.4.155 this is not FMDV-only.** Any project takes a FASTA or
-> GenBank record on the Sequences tab and makes simulated paired reads from
-> it (depth 100x by default, settable), so a published genome runs through
-> Step 1 and joins Step 2 like any sample. What stays FMDV-only is everything
+> GenBank record, or a Sanger trace, on the Sequences tab and makes simulated
+> paired reads from it (depth 100x by default, settable), so a published
+> genome runs through Step 1 and joins Step 2 like any sample. What stays
+> FMDV-only is everything
 > this note is about: locating VP1, reading the serotype and lineage, typing,
 > and the **context** role. Outside FMDV mode a record is simply a sample,
 > and neither the reference library nor BLAST+ has to be installed.
@@ -121,6 +122,29 @@ simulated reads from 639 nucleotides would give a sample with 8 percent of
 the genome covered and nothing for the whole-genome workflow to do, while
 typing and the tree need only the VP1.
 
+### Sanger traces
+
+A Sanger trace (`.ab1`, the ABIF file a capillary sequencer writes) is read
+as the sequence it holds, so a VP1 read from a reference laboratory enters
+the same way as a FASTA record. The import takes the basecalls and the Phred
+value the sequencer gave each base, parsed from the file directly, and trims
+the read by phred's rule: each base scores 0.05 minus its error probability,
+and the span with the highest running total is kept, which drops the tens of
+unreliable bases a trace opens and closes with. The record is named from the
+file, not from the name typed at the sequencer, which is often a well label;
+that name goes into the header beside how many bases were kept and their
+mean quality, and the preview row shows the same. The read stays on the
+strand it was sequenced on: the VP1 finder and the aligner take either, and a
+reverse read is not turned round on a guess at its file name. In an FMDV
+project a trimmed trace of VP1 length is typed and placed on the tree like a
+VP1 FASTA record, and one under 600 nt is refused as any short record is.
+Outside FMDV mode it becomes simulated reads like any record, and each base
+of those reads carries the trace's own quality value instead of the flat
+Phred 40, so a base the sequencer was unsure of stays low quality in every
+read covering it and is not asserted in the consensus. The import record
+keeps the trim span, the untrimmed length and the mean quality; the per-base
+values are in the reads.
+
 ## Context sequences in the project
 
 The library's context sets are `~/fmdv_refs/vp1_context/<SEROTYPE>.fasta`
@@ -236,7 +260,7 @@ the ONT importer does.
 
 One block on the Inputs page, "Import sequences", under "Import ONT run"
 and above "SRA Download", shown in FMDV mode only. It has a file chooser
-and drop zone for `.fasta`, `.fa`, `.gb` and `.gbk` files, and a text area
+and drop zone for `.fasta`, `.fa`, `.gb`, `.gbk` and `.ab1` files, and a text area
 for accessions, one per line. Both lead to the same preview table: one row
 per record with the fields above, a role switch, a tick box, the slice
 result (coordinates, template, identity, or the refusal), and whether the

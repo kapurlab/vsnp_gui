@@ -5535,8 +5535,17 @@ async def project_import_sequences_preview(
         if len(raw) > 200 * 1024 * 1024:
             problems.append(f"{f.filename}: over 200 MB, not read")
             continue
-        text = raw.decode("utf-8", "replace")
         low = f.filename.lower()
+        # A Sanger trace is binary, so it is read before anything decodes the
+        # upload as text: .ab1 bytes put through a UTF-8 decode come out as
+        # replacement characters and no record at all.
+        if low.endswith(seq_import.AB1_SUFFIXES):
+            try:
+                records.extend(seq_import.records_from_ab1(raw, Path(f.filename).name))
+            except ValueError as exc:
+                problems.append(f"{f.filename}: {exc}")
+            continue
+        text = raw.decode("utf-8", "replace")
         if low.endswith((".tsv", ".csv", ".txt")) and not text.lstrip().startswith((">", "LOCUS")):
             side, sp = seq_import.read_sidecar_tsv(text)
             sidecar.update(side)

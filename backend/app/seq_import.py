@@ -65,6 +65,7 @@ import random
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -566,6 +567,129 @@ def called_percent(seq: str) -> float:
     return round(100.0 * sum(1 for c in s if c in "ACGT") / len(s), 1) if s else 0.0
 
 
+# --- Sanger traces (ABIF) ---------------------------------------------------
+# A .ab1 is one capillary read: basecalls, a Phred value per base and the
+# trace itself. Only the first two are wanted here, and a trace is a sequence
+# like any other once they are out, so a Sanger read joins the same import
+# path as a FASTA record rather than getting a tab of its own.
+#
+# The format is ABIF: a 4-byte magic, a directory entry at offset 6 describing
+# the directory, and that many 28-byte entries. Each names a tag, its element
+# type and count, and either holds its data inline (4 bytes or fewer) or
+# points at it. The tags read here are PBAS (basecalls), PCON (Phred values)
+# and SMPL (the name typed at the sequencer). Parsed here rather than through
+# Biopython because this module parses FASTA and GenBank itself, and the
+# backend's own environment has no Biopython.
+
+AB1_SUFFIXES = (".ab1", ".abi")
+AB1_TRIM_CUTOFF = 0.05       # phred's default: Q13, about one error in 20
+AB1_MIN_BASES = 20           # below this a trace is too short to trim
+_ABIF_ENTRY = struct.Struct(">4sihhiiii")
+
+
+def _abif_entries(raw: bytes) -> Dict[Tuple[str, int], bytes]:
+    """Every tag in an ABIF file as {(name, number): data}."""
+    if raw[:4] != b"ABIF":
+        raise ValueError("not a Sanger trace (no ABIF marker)")
+    try:
+        _nm, _num, _et, _es, count, _ds, offset, _h = _ABIF_ENTRY.unpack(raw[6:34])
+    except struct.error:
+        raise ValueError("truncated Sanger trace (no directory)")
+    out: Dict[Tuple[str, int], bytes] = {}
+    for i in range(max(count, 0)):
+        at = offset + i * _ABIF_ENTRY.size
+        entry = raw[at:at + _ABIF_ENTRY.size]
+        if len(entry) < _ABIF_ENTRY.size:
+            break
+        name, number, _et, _es, _n, size, data_at, _h = _ABIF_ENTRY.unpack(entry)
+        # Four bytes or fewer live in the offset field itself.
+        data = entry[20:20 + size] if size <= 4 else raw[data_at:data_at + size]
+        out[(name.decode("latin-1"), number)] = data
+    return out
+
+
+def _abif_pstring(data: bytes) -> str:
+    """A Pascal string: one length byte, then the text."""
+    return data[1:1 + data[0]].decode("latin-1").strip() if data else ""
+
+
+def trim_trace(quality: Sequence[int], cutoff: float = AB1_TRIM_CUTOFF) -> Tuple[int, int]:
+    """The span to keep, by the trimming rule phred uses.
+
+    Each base scores `cutoff` minus its error probability, so a base better
+    than about Q13 scores positive and a worse one negative. The span kept is
+    the one with the highest running total, which is the longest stretch that
+    stays good. Sanger reads open and close with tens of unreliable bases, and
+    keeping them would put miscalls into every alignment made from the trace.
+    Returns (0, len) for a trace too short to judge."""
+    n = len(quality)
+    if n <= AB1_MIN_BASES:
+        return 0, n
+    start = best_start = best_end = 0
+    running = best = 0.0
+    for i, q in enumerate(quality):
+        running += cutoff - 10 ** (q / -10.0)
+        if running < 0:
+            running, start = 0.0, i + 1
+        elif running > best:
+            best, best_start, best_end = running, start, i + 1
+    return best_start, best_end
+
+
+def read_ab1(raw: bytes) -> Dict:
+    """The basecalls, Phred values and sequencer name of one Sanger trace."""
+    tags = _abif_entries(raw)
+    bases = tags.get(("PBAS", 2)) or tags.get(("PBAS", 1))
+    if not bases:
+        raise ValueError("Sanger trace holds no basecalls (no PBAS tag)")
+    quality = list(tags.get(("PCON", 2)) or tags.get(("PCON", 1)) or b"")
+    seq = bases.decode("latin-1").strip().upper()
+    # No Phred values at all means nothing to trim by, so the read is kept
+    # whole. A short run of them is padded with zeros instead, which trims the
+    # unmeasured tail away: a base the sequencer did not score is not one to
+    # put into an alignment.
+    scored = bool(quality)
+    if scored and len(quality) != len(seq):
+        quality = quality[:len(seq)] + [0] * max(0, len(seq) - len(quality))
+    start, end = trim_trace(quality) if scored else (0, len(seq))
+    kept = quality[start:end]
+    return {
+        "sequence": seq[start:end],
+        "untrimmed": seq,
+        "quality": kept,
+        "mean_quality": (sum(kept) / len(kept)) if kept else 0.0,
+        "trim_start": start,
+        "trim_end": end,
+        "sample": _abif_pstring(tags.get(("SMPL", 1), b"")),
+    }
+
+
+def records_from_ab1(raw: bytes, source: str) -> List[Dict]:
+    """One import record for a Sanger trace, quality-trimmed.
+
+    The name comes from the file, not from the sequencer's own SMPL field:
+    the file name is what the lab controls and what the plate map matches,
+    while SMPL is often a well label. SMPL goes in the header so it is still
+    in front of whoever checks the row. The read is left on the strand it was
+    sequenced on, including a reverse primer read: the VP1 finder blasts both
+    strands and an aligner takes either, so turning it round on the strength
+    of a guess at the file name would be the only thing that could get it
+    wrong."""
+    trace = read_ab1(raw)
+    if not trace["sequence"]:
+        raise ValueError("nothing left after quality trimming")
+    stem = re.sub(r"\.(ab1|abi)$", "", Path(source).name, flags=re.IGNORECASE)
+    header = (f"{stem} Sanger trace, {len(trace['sequence'])} of {len(trace['untrimmed'])} bases kept"
+              f" (mean Q{trace['mean_quality']:.0f})"
+              + (f", sequencer sample {trace['sample']}" if trace["sample"] else ""))
+    return [{"source": source, "kind": "ab1", "header": header,
+             "name": safe_sample_name(stem), "sequence": trace["sequence"],
+             "meta": {k: "" for k in META_FIELDS}, "role": "",
+             "trace": {"quality": trace["quality"], "mean_quality": trace["mean_quality"],
+                       "trim_start": trace["trim_start"], "trim_end": trace["trim_end"],
+                       "untrimmed_length": len(trace["untrimmed"]), "sample": trace["sample"]}}]
+
+
 def records_from_fasta(text: str, source: str, sidecar: Optional[Dict[str, Dict[str, str]]] = None) -> List[Dict]:
     """One import record per FASTA record: the header parsed as a NanoFMDV
     label when it is one, the sidecar row when there is one."""
@@ -747,6 +871,9 @@ def preview(records: List[Dict], project_dir: Path, lib: Path, default_role: str
             "definition": r.get("definition", ""),
             "length": len(r["sequence"]), "n_count": r.get("n_count"), "called_percent": r.get("called_percent"),
             "class": r.get("class"),
+            # A Sanger trace: how much of it the trimming kept and how good
+            # that was, for the row. The per-base values stay in the record.
+            "trace": ({k: v for k, v in r["trace"].items() if k != "quality"} if r.get("trace") else None),
             # What Step 1 will have to work with: perfect paired reads over
             # the called runs of the record, or nothing (an FMDV record too
             # short for the whole-genome workflow is typed without reads).
@@ -763,7 +890,8 @@ def preview(records: List[Dict], project_dir: Path, lib: Path, default_role: str
                                  "records": [{"id": i, "sequence": r["sequence"], "header": r["header"],
                                               "source": r["source"], "kind": r["kind"],
                                               "vp1": r.get("vp1"), "class": r.get("class"),
-                                              "panel_hit": r.get("panel_hit"), "raw": r.get("raw", "")}
+                                              "panel_hit": r.get("panel_hit"), "raw": r.get("raw", ""),
+                                              "trace": r.get("trace")}
                                              for i, r in enumerate(records)]}))
     return {"token": token, "rows": rows, "blastn": bool(blastn), "mode": mode,
             # Whether the FMDV library this import checks VP1 against is there,
@@ -857,7 +985,8 @@ def build_plan(token: str, rows: List[Dict], project_dir: Path, lib: Path,
         entries.append({"id": rec["id"], "role": role, "name": name, "meta": meta,
                         "source": rec["source"], "kind": rec["kind"], "header": rec["header"],
                         "class": rec.get("class"), "sequence": rec["sequence"], "vp1": rec["vp1"],
-                        "panel_hit": rec.get("panel_hit"), "raw": rec.get("raw", "")})
+                        "panel_hit": rec.get("panel_hit"), "raw": rec.get("raw", ""),
+                        "trace": rec.get("trace")})
     if not entries and not errors:
         errors.append("nothing selected")
     plan = {"project": str(project_dir), "lib": str(lib), "token": token, "entries": entries,
@@ -873,7 +1002,8 @@ def _write_fasta(path: Path, name: str, seq: str, width: int = 70) -> None:
 
 
 def simulate_reads(seq: str, name: str, r1: Path, r2: Path, read_len: int = READ_LEN,
-                   fragment: int = FRAGMENT, depth: int = SIM_DEPTH, seed: Optional[int] = None) -> Dict:
+                   fragment: int = FRAGMENT, depth: int = SIM_DEPTH, seed: Optional[int] = None,
+                   quality: Optional[Sequence[int]] = None) -> Dict:
     """Perfect paired reads from a sequence, with N where the record has N.
 
     The record is split by read_segments: a run of more than MAX_MASK_RUN
@@ -891,13 +1021,26 @@ def simulate_reads(seq: str, name: str, r1: Path, r2: Path, read_len: int = READ
     ignores the N and the position reads as N in the consensus, which is what
     a masked base means. No base is ever invented over a mask, and a long mask
     gets no reads at all. Every header carries SIMULATED and the record it
-    came from. Deterministic for a given name."""
+    came from. Deterministic for a given name.
+
+    `quality`, one Phred value per base of `seq`, replaces the flat 40 for the
+    called bases. A Sanger trace is the case for it: the sequencer scores every
+    base, and a position it was unsure of should not become a confident call
+    just because the reads built from it were invented. With the real values
+    carried through, such a base stays low quality in every read covering it
+    and the caller filters it, where a flat 40 would have asserted it."""
     rng = random.Random(seed if seed is not None else int(hashlib.sha1(name.encode()).hexdigest()[:8], 16))
     segments = read_segments(seq)
+    scores = list(quality or [])
+    if scores and len(scores) != len(seq):      # a mismatch is not worth guessing at
+        scores = []
+    phred = "".join(chr(33 + max(0, min(int(q), 93))) for q in scores)
     q_base, q_n = chr(33 + 40), chr(33 + 2)
 
-    def qual(piece: str) -> str:
-        return "".join(q_n if c == "N" else q_base for c in piece)
+    def qual(piece: str, at: int) -> str:
+        """Quality for `piece`, which starts at record position `at`."""
+        return "".join(q_n if c == "N" else (phred[at + i] if phred else q_base)
+                       for i, c in enumerate(piece))
 
     n_pairs = 0
     covered = 0
@@ -921,12 +1064,16 @@ def simulate_reads(seq: str, name: str, r1: Path, r2: Path, read_len: int = READ
                 a = piece[:read_len]
                 b = piece[-read_len:].translate(COMPLEMENT)[::-1]
                 n_pairs += 1
-                head = f"SIMULATED:{name}:{offset + start + 1}:{n_pairs}"
-                f1.write(f"@{head}/1 simulated from imported sequence, no real reads\n{a}\n+\n{qual(a)}\n")
-                f2.write(f"@{head}/2 simulated from imported sequence, no real reads\n{b}\n+\n{qual(b)}\n")
+                at = offset + start
+                qa = qual(a, at)
+                qb = qual(piece[-read_len:], at + frag - len(b))[::-1]
+                head = f"SIMULATED:{name}:{at + 1}:{n_pairs}"
+                f1.write(f"@{head}/1 simulated from imported sequence, no real reads\n{a}\n+\n{qa}\n")
+                f2.write(f"@{head}/2 simulated from imported sequence, no real reads\n{b}\n+\n{qb}\n")
     return {"pairs": n_pairs, "read_length": read_len, "fragment": fragment, "depth": depth,
             "covered_bases": covered, "masked_in_reads": masked,
             "segments": len(segments), "segments_too_short": skipped,
+            "quality": "from the trace" if phred else "flat Phred 40",
             "r1": str(r1), "r2": str(r2)}
 
 
@@ -959,12 +1106,17 @@ def write_sample(entry: Dict, project_dir: Path, mode: str = "fmdv", depth: int 
     if reads == "simulated":
         dl = project_dir / "download"
         sim = simulate_reads(seq, name, dl / f"{name}_R1.fastq.gz", dl / f"{name}_R2.fastq.gz",
-                             depth=clamp_depth(depth))
+                             depth=clamp_depth(depth),
+                             quality=(entry.get("trace") or {}).get("quality"))
     record = {
         "sample": name, "role": "sample", "imported": now, "mode": mode,
         # simulated: paired reads in download/, run through Step 1 like any
         # sample; none: sequence-only, typed and placed on the VP1 tree.
         "reads": reads, "simulated_reads": sim,
+        # A Sanger trace: what the sequencer called, how much of it survived
+        # trimming and how good it was. The quality itself is in the reads.
+        "trace": ({k: v for k, v in (entry.get("trace") or {}).items() if k != "quality"}
+                  if entry.get("trace") else None),
         "source": entry["source"], "kind": entry["kind"], "header": entry["header"],
         "sha256": hashlib.sha256(seq.encode()).hexdigest(),
         "length": len(seq), "n_count": sum(1 for c in seq if c not in "ACGT"),

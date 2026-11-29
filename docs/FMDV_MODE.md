@@ -412,9 +412,9 @@ both.)
 The Inputs page in FMDV mode has an "Import sequences" block under the
 MinKNOW importer (`frontend/src/SeqImport.jsx`, `backend/app/seq_import.py`;
 the design and the alternatives rejected are in `FMDV_SEQ_IMPORT.md`). It
-takes FASTA or GenBank files, dropped or chosen, and GenBank accessions
-typed one per line, and shows one editable row per record before anything
-is written. Each record plays one of two roles:
+takes FASTA, GenBank or Sanger trace (`.ab1`) files, dropped or chosen, and
+GenBank accessions typed one per line, and shows one editable row per record
+before anything is written. Each record plays one of two roles:
 
 - a **sample** that is a genome (7,000 nt or more) becomes simulated
   paired reads in `download/<name>_R1.fastq.gz` and `_R2.fastq.gz` and goes

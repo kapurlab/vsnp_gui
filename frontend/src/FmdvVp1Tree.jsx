@@ -13,8 +13,26 @@ import FmdvTreeProgress from "./FmdvTreeProgress.jsx";
 // running. This button knew only about a build IT had started, in this tab:
 // after a reload it read "Build VP1 tree" again beside a build still going,
 // and a second click started a second RAxML on the same cores.
+//
+// Two ways to run RAxML, one control. "Fast" is the rapid bootstrap under
+// the CAT approximation (GTRCAT), RAxML's recommended mode for large
+// alignments, with 50 bootstraps; "Thorough" is the same run under GTRGAMMA
+// with 100. On the same 230-sequence alignment the thorough tree took 151 s
+// and the fast one 70 s on a 128-thread server, and the demonstration site
+// runs about 4.6 times slower, which made the thorough tree too long to
+// watch. Picking a mode sets its bootstrap count; the count can then be
+// changed on its own.
+const TREE_MODES = {
+  fast: { label: "Fast (GTRCAT)", bootstraps: 50,
+    title: "RAxML's rapid bootstrap under the CAT approximation of rate variation: the bootstraps and the search run under CAT and the final tree is scored under GAMMA. Several times faster than the thorough run on a tree of a few hundred sequences, with the same lineages." },
+  thorough: { label: "Thorough (GTRGAMMA)", bootstraps: 100,
+    title: "RAxML's rapid bootstrap with the search under GTRGAMMA. The run the first FMDV trees used; several times slower than the fast one." },
+};
+
 export default function FmdvVp1Tree({ apiBase, project, fmdvInfo, disabled, onDone, onLogJob, building = false }) {
   const [serotype, setSerotype] = useState("");
+  const [mode, setMode] = useState("fast");
+  const [bootstraps, setBootstraps] = useState(TREE_MODES.fast.bootstraps);
   const [jobId, setJobId] = useState("");
   const [status, setStatus] = useState("");
   const [msg, setMsg] = useState("");
@@ -75,7 +93,7 @@ export default function FmdvVp1Tree({ apiBase, project, fmdvInfo, disabled, onDo
     try {
       const res = await fetch(`${apiBase}/api/projects/${encodeURIComponent(project)}/fmdv/vp1_tree`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ serotype }),
+        body: JSON.stringify({ serotype, mode, bootstraps: Math.max(0, Math.min(1000, Math.round(Number(bootstraps) || 0))) }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { setMsg(body.detail || `HTTP ${res.status}`); return; }
@@ -93,7 +111,8 @@ export default function FmdvVp1Tree({ apiBase, project, fmdvInfo, disabled, onDo
       // No "a few minutes": that is true of one lineage and wrong by hours for
       // a serotype spread over many. The line under the button says where the
       // build is.
-      setMsg(`Aligning VP1 of ${body.samples} sample${body.samples === 1 ? "" : "s"} with their GenBank neighbours, then building the tree with ${body.tree_tool}. Minutes when the samples sit in one lineage; an hour or more when they are spread across a serotype, because the tree then carries hundreds of GenBank records.`);
+      const how = body.model ? ` (${body.model}, ${body.bootstraps} bootstrap${body.bootstraps === 1 ? "" : "s"}, ${body.threads} threads)` : "";
+      setMsg(`Aligning VP1 of ${body.samples} sample${body.samples === 1 ? "" : "s"} with their GenBank neighbours, then building the tree with ${body.tree_tool}${how}. Minutes when the samples sit in one lineage; longer when they are spread across a serotype, because the tree then carries hundreds of GenBank records, and several times longer for the thorough run.`);
     } catch (e) { setMsg(`VP1 tree: ${e.message || e}`); }
   }
 
@@ -114,8 +133,18 @@ export default function FmdvVp1Tree({ apiBase, project, fmdvInfo, disabled, onDo
         {serotypes.map(([s, n]) => <option key={s} value={s}>{s} ({n} sample{n === 1 ? "" : "s"})</option>)}
         {noSamples ? <option value="">no samples yet</option> : null}
       </select>
+      <span className="muted" style={{ fontSize: "0.85em" }}>Tree:</span>
+      <select value={mode} disabled={disabled || running}
+        onChange={(e) => { setMode(e.target.value); setBootstraps(TREE_MODES[e.target.value].bootstraps); }}
+        title={TREE_MODES[mode].title}>
+        {Object.entries(TREE_MODES).map(([k, m]) => <option key={k} value={k} title={m.title}>{m.label}</option>)}
+      </select>
+      <input type="number" min={0} max={1000} step={10} value={bootstraps} disabled={disabled || running}
+        style={{ width: "4.5em" }} onChange={(e) => setBootstraps(e.target.value)}
+        title="Bootstrap replicates. The support value on each branch is the share of replicates that contain it; 0 builds the best tree alone, with no support values." />
+      <span className="muted" style={{ fontSize: "0.85em" }}>bootstraps</span>
       <button onClick={start} disabled={disabled || running || noSamples || !tools.ready || !serotype}
-        title={why || `Build a tree of the ${serotype} samples with the published strains closest to them. Minutes when the samples sit in one lineage; an hour or more when they are spread across the serotype.`}>
+        title={why || `Build a tree of the ${serotype} samples with the published strains closest to them (${TREE_MODES[mode].label.toLowerCase()}, ${bootstraps} bootstraps). Minutes when the samples sit in one lineage; longer when they are spread across the serotype.`}>
         {running ? (<>Building… {mine ? <Elapsed /> : null}</>) : "Build VP1 tree"}
       </button>
       {running ? <FmdvTreeProgress apiBase={apiBase} project={project} /> : null}

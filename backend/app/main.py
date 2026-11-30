@@ -6,7 +6,7 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 from pathlib import Path
 from urllib.parse import quote
-from typing import List, Optional, Dict, Any, Set, Tuple
+from typing import List, Literal, Optional, Dict, Any, Set, Tuple
 import zipfile
 import csv
 import fnmatch
@@ -1215,6 +1215,44 @@ def _step1_errored(sample_dir: Path) -> bool:
         return False
 
 
+# Exit code the Step 1 batch writes when the FMDV chooser could not pick a
+# reference (bin/fmdv_choose_reference.py returns 3 for "no in-scope match").
+# vsnp3 itself never exits 3 on purpose, and the sample's fmdv_reference.json
+# is checked as well, so the two together identify the case.
+_STEP1_NO_REFERENCE_EXIT = 3
+
+
+def _step1_no_reference(sample_dir: Path) -> Optional[Dict[str, Any]]:
+    """The chooser's result when the sample failed only because no FMDV
+    reference could be chosen: exit_code is the chooser's code and
+    fmdv_reference.json records no chosen genome. None otherwise."""
+    ec = sample_dir / ".provenance" / "exit_code"
+    try:
+        if ec.read_text(encoding="utf-8").strip() != str(_STEP1_NO_REFERENCE_EXIT):
+            return None
+        ref = json.loads((sample_dir / "fmdv_reference.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(ref, dict) or ref.get("chosen"):
+        return None
+    return ref
+
+
+def _step1_no_reference_reason(ref: Dict[str, Any]) -> str:
+    """One line for the Samples list from the chooser's JSON."""
+    best = 0
+    for key in ("top_vp1", "top_genome"):
+        rows = ref.get(key) or []
+        if rows and isinstance(rows[0], dict):
+            best = max(best, int(rows[0].get("reads") or 0))
+    scope = ref.get("scope") or "FMDV"
+    fmdv_reads = ref.get("fmdv_reads")
+    where = f"in scope {scope}" if scope != "FMDV" else "in the library"
+    return (f"No FMDV reference could be chosen: no genome {where} collects enough reads "
+            f"(best {best}; {fmdv_reads if fmdv_reads is not None else 0} reads map to any library genome). "
+            "The sample's lineage may have no genome in the library yet; a plain Run retries it.")
+
+
 def _step1_input_issue(sample_dir: Path, min_bytes: int) -> Optional[str]:
     """Return a user-readable reason the sample's INPUT can't be dispatched
     (no fastq / broken link / too small), or None if the input is usable.
@@ -1236,9 +1274,16 @@ def _step1_input_issue(sample_dir: Path, min_bytes: int) -> Optional[str]:
     if r1_size is None or (r2 is not None and r2_size is None):
         missing = [m.name for m in (r1, r2) if m is not None and _safe_stat_size(m) is None]
         return f"fastq missing or broken link ({', '.join(missing)}); its source was removed — re-import the reads"
+    detail = f"R1={r1_size}" + (f", R2={r2_size}" if r2_size is not None else "")
+    if seq_import.read_import_json(sample_dir).get("reads") == "simulated":
+        # Reads simulated from an imported sequence (app.seq_import): perfect,
+        # uniform reads from a small genome gzip to a few KB, so the junk floor
+        # (meant for truncated downloads and bad SRA submissions) does not apply.
+        # Only an empty read is unusable.
+        if r1_size == 0 or (r2_size is not None and r2_size == 0):
+            return f"simulated reads are empty ({detail} bytes) — re-import the sequence"
+        return None
     if r1_size < min_bytes or (r2_size is not None and r2_size < min_bytes):
-        layout = "paired" if r2 is not None else "single-end"
-        detail = f"R1={r1_size}" + (f", R2={r2_size}" if r2_size is not None else "")
         return f"input too small ({detail} bytes, under the {min_bytes}-byte floor) — likely a truncated/failed download or SRA submission error"
     return None
 
@@ -1249,6 +1294,9 @@ def _step1_status_reason(status: str, sample_dir: Path, min_bytes: int) -> str:
     string when there's nothing to explain (a genuinely queued sample, or one
     that completed)."""
     if status == "error":
+        ref = _step1_no_reference(sample_dir)
+        if ref is not None:
+            return _step1_no_reference_reason(ref)
         return "Failed during Step 1 — open View log for the error."
     if status == "unknown":
         return "Interrupted before finishing (batch killed / OOM / restart) — re-run to retry."
@@ -1273,7 +1321,9 @@ def _step1_dispatch_plan(
     Skip rules (in order):
       0. Already completed (exit_code 0, or finished outputs on disk — see
          _step1_outputs_complete) → skip so a re-run after adding new samples
-         doesn't re-align finished ones.
+         doesn't re-align finished ones. Errored before → skip too, except a
+         sample the FMDV chooser found no reference for (_step1_no_reference),
+         which is retried.
          Overridden by `force_rerun` (the GUI's "Force re-run" option).
       1. No fastq files at all in the sample dir → skip.
       2. R1 (or the lone single-end read) is a broken symlink / missing —
@@ -1282,6 +1332,10 @@ def _step1_dispatch_plan(
          (config: step1_min_fastq_bytes), which catches the 43-47 KB SRA
          submission errors while passing legitimately small viral/amplicon
          reads (SARS-CoV-2 amplicon is ~200 KB).
+         Reads simulated from an imported sequence (app.seq_import, reads ==
+         "simulated" in imported_sequence.json) are exempt: a 100-fold perfect
+         simulation of an 8 kb FMDV genome gzips to a few KB. Only an empty
+         simulated read is held back.
 
     Rules 1-3 are the same _step1_input_issue check the status endpoint uses to
     call a never-run sample a "misfit" — the two must agree, or the Samples list
@@ -1310,10 +1364,14 @@ def _step1_dispatch_plan(
                 "size_bytes": 0,
             })
             continue
-        if not force_rerun and _step1_errored(p):
+        if not force_rerun and _step1_errored(p) and _step1_no_reference(p) is None:
             # Ran and failed before. Don't silently retry on every plain Run
             # (a sample that reliably fails — e.g. bcftools on some ONT data —
             # would re-hang the batch each time). Force re-run overrides.
+            # The exception is a sample the FMDV chooser could not place: that
+            # failure costs seconds, and the fix (a genome added to the
+            # library, a wider scope) is on the library side, so a plain Run
+            # tries it again.
             skipped.append({
                 "sample": p.name,
                 "reason": "errored in a previous run — use Force re-run to retry",
@@ -5477,8 +5535,17 @@ async def project_import_sequences_preview(
         if len(raw) > 200 * 1024 * 1024:
             problems.append(f"{f.filename}: over 200 MB, not read")
             continue
-        text = raw.decode("utf-8", "replace")
         low = f.filename.lower()
+        # A Sanger trace is binary, so it is read before anything decodes the
+        # upload as text: .ab1 bytes put through a UTF-8 decode come out as
+        # replacement characters and no record at all.
+        if low.endswith(seq_import.AB1_SUFFIXES):
+            try:
+                records.extend(seq_import.records_from_ab1(raw, Path(f.filename).name))
+            except ValueError as exc:
+                problems.append(f"{f.filename}: {exc}")
+            continue
+        text = raw.decode("utf-8", "replace")
         if low.endswith((".tsv", ".csv", ".txt")) and not text.lstrip().startswith((">", "LOCUS")):
             side, sp = seq_import.read_sidecar_tsv(text)
             sidecar.update(side)
@@ -6570,10 +6637,73 @@ def _fmdv_tree_env() -> Dict[str, Any]:
             "tree_tool": Path(tree_tool).name if tree_tool else "", "ready": bool(mafft and tree_tool)}
 
 
+# How bin/fmdv_vp1_tree.py runs RAxML in each mode, and the bootstrap count a
+# mode runs when the request names none. The script holds the same two tables
+# (TREE_MODES, DEFAULT_BOOTSTRAPS); test_fmdv_vp1_tree_mode.py keeps them equal.
+# "fast" is the rapid bootstrap under the CAT approximation (-f a -m GTRCAT),
+# RAxML's own recommended mode for large alignments; "thorough" is the same
+# run under GTRGAMMA. On a 230-leaf VP1 alignment on a 128-thread server the
+# thorough tree with 100 bootstraps took 151 s against 70 s for the fast tree
+# with 50 and 29 s with 20; the slower demonstration site is about 4.6 times
+# slower on the same alignments.
+_VP1_TREE_MODELS: Dict[str, str] = {"fast": "GTRCAT", "thorough": "GTRGAMMA"}
+_VP1_TREE_BOOTSTRAPS: Dict[str, int] = {"fast": 50, "thorough": 100}
+_VP1_TREE_MAX_BOOTSTRAPS = 1000
+# RAxML threads for one tree: half the machine's cores, two at the least (the
+# PTHREADS binary refuses one) and this many at the most. A VP1 alignment is
+# about 900 columns, and RAxML's manual asks for one thread per 500 or so
+# alignment patterns, so past this more threads add synchronisation and no
+# speed: the fast tree of the 230-leaf alignment above took 123 s with 2
+# threads, 87 s with 4, 70 s with 8 and 132 s with 16. A tree on a shared
+# server also should not take every core. The same rule as the QC scan's
+# worker pool (app.qc_scan), which halves the cores.
+_VP1_TREE_MAX_THREADS = 8
+
+
 class FmdvVp1TreeRequest(BaseModel):
     serotype: Optional[str] = None   # one serotype, or empty for every sample with VP1
-    bootstraps: int = 100
+    mode: Literal["fast", "thorough"] = "fast"   # fast: GTRCAT rapid bootstrap; thorough: GTRGAMMA
+    bootstraps: Optional[int] = None  # None: the mode's default (fast 50, thorough 100); 0 for a best tree only
     min_called: float = 50.0         # skip samples with less of VP1 called
+
+
+def _vp1_tree_threads(cores: Optional[int] = None, budget: Optional[int] = None) -> int:
+    """How many threads RAxML gets for a VP1 tree on this machine.
+
+    Half the cores, between 2 and _VP1_TREE_MAX_THREADS. Inside a core budget
+    the launcher gave (BDTOOLS_SESSION_CORES) the budget itself is the
+    ceiling: os.cpu_count() is the whole node, and eight threads inside a
+    four-core allocation make the build slower, not faster."""
+    if cores is None:
+        cores = os.cpu_count() or 1
+    if budget is None:
+        try:
+            budget = int(os.environ.get("BDTOOLS_SESSION_CORES", "") or 0)
+        except ValueError:
+            budget = 0
+    threads = max(2, min(_VP1_TREE_MAX_THREADS, cores // 2))
+    if budget and budget > 0:
+        threads = min(threads, max(2, budget))
+    return threads
+
+
+def _vp1_tree_bootstraps(payload: FmdvVp1TreeRequest) -> int:
+    """The bootstrap count a request asks for: the mode's default when it
+    names none, otherwise its own count between 0 and _VP1_TREE_MAX_BOOTSTRAPS."""
+    if payload.bootstraps is None:
+        return _VP1_TREE_BOOTSTRAPS[payload.mode]
+    return max(0, min(_VP1_TREE_MAX_BOOTSTRAPS, int(payload.bootstraps)))
+
+
+def _vp1_tree_script_args(payload: FmdvVp1TreeRequest, threads: int, min_called: float) -> List[str]:
+    """The arguments after --project and --lib that the request adds to
+    bin/fmdv_vp1_tree.py."""
+    args = ["--threads", str(threads), "--mode", payload.mode,
+            "--bootstraps", str(_vp1_tree_bootstraps(payload)), "--min-called", f"{min_called:g}"]
+    sero = (payload.serotype or "").strip().upper()
+    if sero:
+        args += ["--serotype", sero]
+    return args
 
 
 class FmdvVp1TypeRequest(BaseModel):
@@ -6646,23 +6776,15 @@ def fmdv_vp1_tree(project: str, payload: FmdvVp1TreeRequest):
             "Run Step 1 first; samples with little VP1 coverage are left out of the tree."))
     script = Path(__file__).resolve().parent.parent.parent / "bin" / "fmdv_vp1_tree.py"
     (project_dir / "step2").mkdir(parents=True, exist_ok=True)
-    # The session's own core budget when the launcher gave one: os.cpu_count()
-    # is the whole node, and eight threads inside a four-core allocation make
-    # the build slower, not faster.
-    try:
-        budget = int(os.environ.get("BDTOOLS_SESSION_CORES", "") or 0)
-    except ValueError:
-        budget = 0
-    threads = max(1, min(8, budget or os.cpu_count() or 1))
-    parts = [sys.executable, "-u", str(script), "--project", str(project_dir), "--lib", str(_fmdv_lib(cfg)),
-             "--threads", str(threads),
-             "--bootstraps", str(max(0, int(payload.bootstraps))), "--min-called", f"{min_called:g}"]
-    if sero:
-        parts += ["--serotype", sero]
+    threads = _vp1_tree_threads()
+    parts = [sys.executable, "-u", str(script), "--project", str(project_dir), "--lib", str(_fmdv_lib(cfg))]
+    parts += _vp1_tree_script_args(payload, threads, min_called)
     command = " ".join(shlex.quote(part) for part in parts)
     job_id = job_manager.start_job(name="fmdv_vp1_tree", command=command,
                                    cwd=Path(__file__).resolve().parent.parent, env={"PATH": env["path"]})
-    return {"job_id": job_id, "serotype": sero, "samples": usable, "tree_tool": env["tree_tool"]}
+    return {"job_id": job_id, "serotype": sero, "samples": usable, "tree_tool": env["tree_tool"],
+            "mode": payload.mode, "model": _VP1_TREE_MODELS[payload.mode],
+            "bootstraps": _vp1_tree_bootstraps(payload), "threads": threads}
 
 
 @app.get("/api/projects/{project}/fmdv/vp1_tree/progress")
@@ -6934,6 +7056,15 @@ def _step1_dispatch(
             + " --sample-dir \"$(pwd)\" 2>>\"$LOG\")",
             "  if [ -z \"$REF_DIR\" ] || [ ! -d \"$REF_DIR\" ]; then",
             "    echo \"FMDV: no reference could be chosen for $d (see fmdv_reference.json)\" | tee -a \"$LOG\"",
+            # A terminal sentinel, so the Samples list says what happened
+            # instead of "interrupted" (_step1_status_reason reads the
+            # chooser's JSON for the figures). The code is the chooser's own
+            # exit status for this case, and _step1_no_reference keys on it:
+            # the sample is dispatched again by a plain Run, since the retry
+            # costs seconds and is what one wants after adding a library genome.
+            f"    echo {_STEP1_NO_REFERENCE_EXIT} > .provenance/exit_code",
+            "    date -u +%s.%N > .provenance/finished_at",
+            "    touch . 2>/dev/null || true",
             "    cd ..",
             "    return 0",
             "  fi",
@@ -12170,7 +12301,7 @@ def bootstrap():
 # about the deployment was wrong.
 #
 # So: if a change alters a single byte of rendered preview HTML, bump this.
-_XLSX_RENDER_VERSION = "21"  # 21: "Download define filter" in the bar (20: "Add defining SNP…" and "Filter samples…" (19: the filter panel takes its rationale inline, no pop-ups (18: "Filter positions…" picks headers for the group's filter (17: column window)
+_XLSX_RENDER_VERSION = "23"  # 23: VP1 table cells carry a per-sample locus (22: VP1 site headers are sites, _nanopore rows resolve to the sample (21: "Download define filter" in the bar (20: "Add defining SNP…" and "Filter samples…" (19: the filter panel takes its rationale inline, no pop-ups (18: "Filter positions…" picks headers for the group's filter (17: column window)
 #                                  (the windows themselves did not change — the ETag had to, so a
 #                                  browser holding the old page does not keep it on a 304)
 #                              16: windows record the rows drawn without reads; sample sets left the key
@@ -12757,7 +12888,13 @@ def _igv_vcf_stems(vcf_source_dir: Path) -> set:
                 name = e.name
                 for suffix in ("_zc.vcf.gz", "_zc.vcf", ".vcf.gz", ".vcf"):
                     if name.endswith(suffix):
-                        out.add(name[: -len(suffix)])
+                        stem = name[: -len(suffix)]
+                        out.add(stem)
+                        # vsnp3 names an ONT sample's VCF <sample>_nanopore_zc.vcf;
+                        # the table renderer reduces such a row to <sample>, so
+                        # the set answers for that spelling too.
+                        if stem.endswith("_nanopore"):
+                            out.add(stem[: -len("_nanopore")])
                         break
     except OSError:
         pass
@@ -12900,11 +13037,18 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
     # across previews by file identity), and folded into the cache key because
     # it decides which cells become IGV links.
     aliases = _project_aliases(project_dir, cfg)
+    # A VP1 tree run's table: its sites are alignment columns, which the
+    # resolver takes back to each sample's own reference so a cell can still
+    # open IGV (vp1_sites). None for every other table.
+    from app import vp1_sites
+    vp1_map = vp1_sites.for_table(target, project_dir)
+    site_resolver = vp1_map.resolve if vp1_map else None
     cached = _xlsx_cache_path(
         target, project,
         extra=("|".join(filter(None, [
             f"sel:{selection}" if selection_samples is not None else "",
             _aliases_fingerprint(project_dir, cfg),
+            vp1_map.fingerprint() if vp1_map else "",
         ]))),
     )
     # The cache file's hash NAME encodes every input that can change the
@@ -12976,7 +13120,7 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
                     target, rows, cols, None, project,
                     samples_with_bams, samples_with_vcfs, selection_samples,
                     xlsx_html.DEFAULT_MAX_CELLS, xlsx_html.DEFAULT_MAX_ROWS,
-                    aliases=aliases,
+                    aliases=aliases, site_resolver=site_resolver,
                 )
             elif rows * cols <= xlsx_html.STREAM_ABOVE_CELLS:
                 # Small sheet: the original full-fidelity renderer, unchanged,
@@ -12986,7 +13130,7 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
                     samples_with_bams=samples_with_bams,
                     samples_with_vcfs=samples_with_vcfs,
                     download_href=download_href,
-                    aliases=aliases,
+                    aliases=aliases, site_resolver=site_resolver,
                 ))
             else:
                 # It fits, so render ALL of it — every row and every column.
@@ -12998,7 +13142,7 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
                     target, rows, cols, None, project,
                     samples_with_bams, samples_with_vcfs,
                     xlsx_html.FULL_VIEW_MAX_CELLS, rows,
-                    aliases=aliases,
+                    aliases=aliases, site_resolver=site_resolver,
                 )
         except xlsx_html.FilterMatchError as e:
             # Also a page: this is the one a real name mismatch between the tree

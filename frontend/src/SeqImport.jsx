@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { InputHelp } from "./InputsTabs.jsx";
 import Elapsed from "./Elapsed.jsx";
 
-// Import sequences that are not reads. FASTA or GenBank files (dropped or
-// chosen) and GenBank accessions (typed) are imported by ONE button: the
-// records are read (accessions fetched from NCBI), every record that can be
-// imported goes straight to the background job that writes it and builds its
-// reads, and whatever could not be imported is listed with its reason.
+// Import sequences that are not reads. FASTA, GenBank or Sanger .ab1 trace
+// files (dropped or chosen) and GenBank accessions (typed) are imported by
+// ONE button: the records are read (accessions fetched from NCBI), every
+// record that can be imported goes straight to the background job that
+// writes it and builds its reads, and whatever could not be imported is
+// listed with its reason.
 //
 // The table of one editable row per record is still there, behind "Review
 // first", for the import that needs a name, a role or metadata changed. It
@@ -289,9 +290,12 @@ export default function SeqImport({ apiBase, project, fmdvOn = false, enabled, o
 
   return (
     <div className="block">
-      <InputHelp line="Drop FASTA or GenBank files, or type accessions, then press Import: the records are fetched and their reads built in one go.">
+      <InputHelp line="Drop FASTA, GenBank or Sanger trace (.ab1) files, or type accessions, then press Import: the records are fetched and their reads built in one go.">
         <p>A consensus genome or an assembly from another lab or pipeline, a GenBank flat file, or GenBank
         accessions (fetched from NCBI; a record fetched once is served from disk afterwards).</p>
+        <p>A Sanger trace (.ab1) is read as the sequence it holds: the read is trimmed to the stretch the
+        sequencer scored well, and the reads made from it carry the sequencer&apos;s own quality value at
+        each base, so a base it was unsure of is not asserted.</p>
         <p><b>Reads are made from the sequence</b> — perfect paired reads, {depth}&times; by default, skipping
         every run of N — so the record goes through Grab and Step 1 like any sample and stands in Step 2
         beside your own. It is badged <b>Simulated</b> everywhere afterwards and gets no QC verdict, because
@@ -317,18 +321,18 @@ export default function SeqImport({ apiBase, project, fmdvOn = false, enabled, o
           ref={inputRef}
           type="file"
           multiple
-          accept=".fasta,.fa,.fna,.fas,.gb,.gbk,.genbank,.tsv,.csv,.txt"
+          accept=".fasta,.fa,.fna,.fas,.gb,.gbk,.genbank,.ab1,.abi,.tsv,.csv,.txt"
           style={{ display: "none" }}
           onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }}
         />
         <button type="button" disabled={!enabled} onClick={() => inputRef.current?.click()}>Choose Files</button>
         <span>
           {fmdvOn ? (
-            <>Or drop FASTA, GenBank (.gb) or a metadata sheet here{" "}
+            <>Or drop FASTA, GenBank (.gb), Sanger traces (.ab1) or a metadata sheet here{" "}
               <a href={`${apiBase}/api/fmdv/sequence_sheet_template`} download="sequence_sheet.tsv"
                 title="A tab-separated sheet with a sample column and any of role, serotype, lineage, country, year, host, accession, isolate; drop it beside the FASTA.">(sheet template)</a>
             </>
-          ) : "Or drop FASTA or GenBank (.gb) files here"}
+          ) : "Or drop FASTA, GenBank (.gb) or Sanger trace (.ab1) files here"}
         </span>
       </div>
       {files.length ? (
@@ -437,6 +441,12 @@ export default function SeqImport({ apiBase, project, fmdvOn = false, enabled, o
                         <div className="muted" style={{ fontSize: "10px" }}>
                           {r.kind} · {r.class} · {r.length.toLocaleString()} nt{r.n_count ? ` · ${r.n_count} N` : ""}
                         </div>
+                        {r.trace ? (
+                          <div className="muted" style={{ fontSize: "10px" }}
+                            title={`Bases ${r.trace.trim_start + 1}-${r.trace.trim_end} of the trace's ${r.trace.untrimmed_length} basecalls are kept; the rest fell under the quality trim.`}>
+                            trimmed from {r.trace.untrimmed_length} · mean Q{Math.round(r.trace.mean_quality)}
+                          </div>
+                        ) : null}
                       </td>
                       <td style={{ minWidth: "120px" }}>
                         <input type="text" value={e.name ?? ""} onChange={(ev) => edit(r.id, "name", ev.target.value)} disabled={refused}
@@ -472,13 +482,13 @@ export default function SeqImport({ apiBase, project, fmdvOn = false, enabled, o
                       )) : null}
                       <td style={{ whiteSpace: "nowrap" }}
                         title={r.simulated
-                          ? `Perfect paired reads simulated from this record at ${depth}x over its ${r.simulated.covered_bases.toLocaleString()} called bases. Runs of N get no reads and read back as zero coverage.`
+                          ? `Perfect paired reads simulated from this record at ${depth}x over its ${r.simulated.covered_bases.toLocaleString()} called bases. Runs of N get no reads and read back as zero coverage.${r.trace ? " Each base keeps the quality value the sequencer gave it." : ""}`
                           : (isCtx ? "A context record is a comparator in the tree: it is never aligned." : "Typed and placed on the VP1 tree without reads: nothing here is aligned.")}>
                         {r.simulated && !isCtx ? (
                           <>
                             ≈{estPairs(r).toLocaleString()} pairs
                             <div className="muted" style={{ fontSize: "10px" }}>
-                              {depth || 100}&times; · {r.simulated.read_length} bp · paired
+                              {depth || 100}&times; · {r.simulated.read_length} bp · paired{r.trace ? " · trace quality" : ""}
                             </div>
                           </>
                         ) : <span className="muted">none</span>}

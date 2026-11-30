@@ -39,9 +39,11 @@ sys.path.insert(0, str(HERE.parent / "backend" / "app"))
 import fmdv_vp1_tables as T  # noqa: E402  (Newick, fasta, metadata, translation)
 
 try:
-    from qc_verdict import compute_verdict, merge_thresholds  # noqa: E402
+    from qc_verdict import (compute_verdict, merge_thresholds,  # noqa: E402
+                            duplicate_context, DEDUP_NOTE_MIN_PERCENT)
 except Exception:  # the backend is not beside bin/: no verdict, numbers only
-    compute_verdict = merge_thresholds = None
+    compute_verdict = merge_thresholds = duplicate_context = None
+    DEDUP_NOTE_MIN_PERCENT = 50.0
 try:
     from qc_scan import _read_stats_row  # noqa: E402
 except Exception:
@@ -69,6 +71,23 @@ def pct(v, nd=1) -> str:
 
 # ---- inputs ---------------------------------------------------------------
 
+def _dedup_row(row):
+    """One ("Duplicates removed", ...) row when duplicate removal took most of
+    the mapped reads, else None. Keeps the depth figure beside it from being
+    read as the depth the sample was sequenced to."""
+    if not duplicate_context or not row:
+        return None
+    dup = duplicate_context(row)
+    share = dup.get("share")
+    if share is None or share < DEDUP_NOTE_MIN_PERCENT:
+        return None
+    before = dup.get("depth_before")
+    text = f"{share:.1f}% of mapped reads"
+    if before:
+        text += f"; about {before:,.0f}\u00d7 before removal"
+    return (("Duplicates removed", text),)
+
+
 def stats_row(sample_dir: Path, sample: str) -> Dict:
     files = sorted(sample_dir.glob(f"{sample}_*_stats.xlsx"), key=lambda p: p.stat().st_mtime)
     if not files:
@@ -80,6 +99,25 @@ def stats_row(sample_dir: Path, sample: str) -> Dict:
     it = ws.iter_rows(values_only=True)
     h, v = next(it, None), next(it, None)
     return dict(zip([str(k) for k in h], v)) if h and v else {}
+
+
+def tree_method_text(info: Dict) -> str:
+    """How a tree run built its tree, from its vp1_tree.json: builder, model
+    and bootstrap count ("RAxML GTRCAT rapid bootstrap, 50 bootstraps").
+    Older runs record the builder and count only."""
+    builder = {"raxmlHPC": "RAxML", "iqtree": "IQ-TREE", "FastTree": "FastTree"}.get(info.get("tree") or "", info.get("tree") or "RAxML")
+    # A run from before the model was recorded was RAxML under GTRGAMMA.
+    model = info.get("tree_model") or ("GTRGAMMA" if info.get("tree") == "raxmlHPC" else "")
+    boots = info.get("bootstraps")
+    words = [builder]
+    if model:
+        words.append(model)
+    if builder == "RAxML" and (boots or 0) > 0:
+        words.append("rapid bootstrap")
+    text = " ".join(words)
+    if isinstance(boots, int):
+        text += f", {boots} bootstraps" if boots > 0 else ", best tree only"
+    return text
 
 
 def latest_tree_run(project: Path, sample: str) -> Optional[Path]:
@@ -376,8 +414,9 @@ def build(sample_dir: Path, lib: Path, project: Path) -> Tuple[str, Dict]:
             verdict = None
 
     # neighbourhood, tree, differences from the latest run
-    neigh = None; tree_svg_txt = ""; diffs = {}; aln = {}
+    neigh = None; tree_svg_txt = ""; diffs = {}; aln = {}; tree_method = ""
     if run:
+        tree_method = tree_method_text(load_json(run / "VP1" / "vp1_tree.json"))
         nj = load_json(run / "VP1" / "VP1_neighbours.json")
         neigh = (nj.get("neighbourhoods") or {}).get(sample)
         safe = re.sub(r"[^A-Za-z0-9._-]", "_", sample)
@@ -488,6 +527,12 @@ def build(sample_dir: Path, lib: Path, project: Path) -> Tuple[str, Dict]:
              ("Reads", esc(row.get("R1 Read Count") or "-") + (" paired" if row.get("FASTQ_R2") else "")),
              ("Platform", esc(row.get("Platform") or "-")),
              ("Mean depth", esc(row.get("Average Depth") or "-")),
+             # vsnp3 reports depth after samtools markdup -r. On a single-end
+             # amplicon library that removes nearly every mapped read, because
+             # they all start at the same base and there is no mate to tell a
+             # PCR duplicate from an independent read, so the depth above can
+             # read about 1x on a sample sequenced tens of thousands deep.
+             *(_dedup_row(row) or ()),
              ("Mapped to the reference", f"{100 - float(str(row.get('Unmapped Percent', '0%')).rstrip('%') or 0):.1f}%" if row.get("Unmapped Percent") else "-"),
              ("Genome covered (≥1 read)", esc(row.get("Genome with Coverage") or "-")),
              ("Genome called (depth ≥10, unambiguous)", pct(cons.get("called_percent"))),
@@ -526,7 +571,7 @@ def build(sample_dir: Path, lib: Path, project: Path) -> Tuple[str, Dict]:
 
     h.append("<h2>VP1 tree</h2>")
     if tree_svg_txt:
-        h.append(f"<div class='small muted'>The sample among its neighbourhood and one record per other topotype, pruned from the run's RAxML tree ({esc(run.name)}); midpoint-rooted; bootstrap support of 50 or more shown. Labels: lineage|country|year|accession.</div><div>{tree_svg_txt}</div>")
+        h.append(f"<div class='small muted'>The sample among its neighbourhood and one record per other topotype, pruned from the run's tree ({esc(run.name)}: {esc(tree_method)}); midpoint-rooted; bootstrap support of 50 or more shown. Labels: lineage|country|year|accession.</div><div>{tree_svg_txt}</div>")
     else:
         h.append("<p class='muted'>No VP1 tree yet. Build one from the Step 2 VP1 tab; this report is rewritten when it finishes.</p>")
 
@@ -551,6 +596,7 @@ def build(sample_dir: Path, lib: Path, project: Path) -> Tuple[str, Dict]:
                  ("Typing database", esc(ver.get("typing_db") or "-") + "; " + esc(ver.get("context"))),
                  ("Reference choice", "competitive minimap2 of a read sample against the VP1 panel of the lineage genomes, whole genomes as fallback (after NanoFMDV, Shaw et al. 2025)"),
                  ("Typing", "blastn of the VP1 consensus against the GenBank VP1 sets; the nearest annotated record within 3% names the lineage"),
+                 ("VP1 tree", (esc(tree_method) + " from a mafft alignment of the samples with their neighbourhood and the serotype's lineage backbone") if run else "not built yet"),
                  ("Consensus", "reference-anchored: vsnp3 substitution calls, N below depth 10 or where the reads disagree; no indels")]))
     h.append("<div class='small muted' style='margin-top:10px'>Caveats: the consensus carries substitutions only, so insertions and deletions relative to the reference are not called and a true deletion reads as reference sequence. A lineage is provisional when the nearest records are far from the sample or no annotated record is within 3% of the best hit. A sample flagged mixed carries a second serotype in its VP1 reads; its consensus is that of the majority with the disputed sites masked.</div>")
     h.append("</body></html>")

@@ -38,7 +38,16 @@ _BOOT = re.compile(r"^Bootstrap\[(\d+)\]: Time ([0-9.]+) seconds", re.M)
 _SLOW = re.compile(r"^Slow ML Search (\d+) Likelihood", re.M)
 _COUNT = re.compile(r"(?:-#|-N)\s+(\d+)")
 _STAMP = re.compile(r"^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})_VP1-tree")
-SLOW_SEARCHES = 10      # RAxML -f a: ten slow searches, then the thorough one
+SLOW_SEARCHES = 10      # RAxML -f a: at most ten slow searches, then the thorough one
+
+
+def slow_searches_total(bootstraps: int) -> int:
+    """How many slow ML searches a `-f a -# N` run makes: one for every fifth
+    bootstrap tree, ten at the most (20 bootstraps give 4, 50 and 100 give
+    10; read off RAxML's own logs). The same under GTRCAT and GTRGAMMA."""
+    if bootstraps <= 0:
+        return SLOW_SEARCHES
+    return max(1, min(SLOW_SEARCHES, bootstraps // 5))
 
 
 def _read(path: Path) -> str:
@@ -104,6 +113,7 @@ def progress(run_dir: Path, bootstraps_asked: Optional[int] = None) -> Dict[str,
         out["seconds_per_bootstrap"] = round(sum(times) / len(times), 2)
     slow = len(_SLOW.findall(info))
     out["slow_searches_done"] = slow
+    slow_total = out["slow_searches_total"] = slow_searches_total(total)
 
     if done:
         out["stage"], out["text"] = "done", f"Finished: {seqs} in the tree."
@@ -130,10 +140,10 @@ def progress(run_dir: Path, bootstraps_asked: Optional[int] = None) -> Dict[str,
     if in_search:
         out["stage"] = "search"
         if slow:
-            where = f"slow search {min(slow + 1, SLOW_SEARCHES)} of {SLOW_SEARCHES}" if slow < SLOW_SEARCHES \
+            where = f"slow search {min(slow + 1, slow_total)} of {slow_total}" if slow < slow_total \
                 else "the last, thorough search"
         elif "Fast ML optimization finished" in info:
-            where = f"slow search 1 of {SLOW_SEARCHES}"
+            where = f"slow search 1 of {slow_total}"
         else:
             where = "the first, fast pass"
         out["text"] = (f"All {len(boots) or total} bootstraps are done. Searching for the best tree of {seqs}: "

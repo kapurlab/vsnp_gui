@@ -31,13 +31,20 @@ Three kinds of record go in, and the TSV's region_source column says which:
   sliced_from_other   VP1 cut from any other record over 700 nt
 
 Slicing runs blastn once per serotype: each long record against every
-checked VP1 record of that serotype plus its panel genomes' VP1, best hit by bitscore,
-extended by the template's unaligned ends, kept when the slice is VP1
-length and at least 80% of the template aligned. The TSV records the
-template, the identity to it and the coordinates. blastn finds VP1 at 70
-to 100% identity; minimap2 missed most records below about 87% in a trial
-on SAT1. Records under 600 nt are left out: partial VP1 makes gappy
-alignments and unstable placement.
+checked VP1 record of that serotype plus its panel genomes' VP1, best hit by
+bitscore, kept when at least 80% of the template aligned. The hit says where
+VP1 is; a second blastn, of that region against the serotype's panel VP1
+genes, says where it ends. Every slice is cut to the same span: the panel
+gene's start to its end plus six bases (see VP1_TAIL_AFTER_PANEL), whichever
+context record was its nearest template. The templates' own ends vary with
+their GenBank annotation (measured over the 9,098 records of the built sets:
+about one in six stops where the panel gene stops, most run six bases
+further, a few hundred start or end tens of bases away), so a slice that
+followed its template's ends was a different gene from one template to the
+next. The TSV records the template, the identity to it and the coordinates.
+blastn finds VP1 at 70 to 100% identity; minimap2 missed most records below
+about 87% in a trial on SAT1. Records under 600 nt are left out: partial VP1
+makes gappy alignments and unstable placement.
 
 About one record in six carries a plain GenBank header instead, such as
 `SAT1|LC770123.1_FOOT-AND-MOUTH_DISEASE_VIRUS_SAT_1_...`. The serotype is
@@ -76,6 +83,16 @@ from typing import Dict, Iterator, List, Optional, Tuple
 
 VP1_MIN, VP1_MAX = 600, 700
 MIN_QUERY_ALIGNED = 0.80   # a slice template must align over this much of itself
+# The panel's VP1 genes stop at the VP1/2A cleavage site (...KQ | LLNFDLLK, the
+# 18-residue 2A). GenBank VP1 records, the reference laboratories' VP1
+# sequences and so most of the collection count 2A's first two codons as
+# VP1: 639 nt for serotype O against the panel's 633. A slice is cut to that
+# convention, the panel gene plus this many bases, so an imported VP1 is the
+# same gene as the records it is compared with.
+VP1_TAIL_AFTER_PANEL = 6
+# How far past the template-based cut the second alignment looks for the
+# panel gene's ends. Template ends sat at most 154 bases from the panel's.
+SPAN_SEARCH_MARGIN = 200
 MIN_VP1_COVERAGE = 0.70    # a record must align to a panel VP1 over this much of itself
 SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 # GenBank nucleotide accession, with or without a version: KC440883, LC770123.1, NC_039210.1
@@ -225,11 +242,27 @@ def check_vp1(items: List[Record], panel_seqs: List[Tuple[str, str]], blastn: st
 
 def slice_vp1(sero: str, long_items: List[Record], vp1_set: List[Tuple[str, str]],
               blastn: str, threads: int, lo: int, hi: int,
-              skipped: collections.Counter) -> List[Record]:
+              skipped: collections.Counter, min_aligned: float = MIN_QUERY_ALIGNED,
+              panel: Optional[List[Tuple[str, str]]] = None) -> List[Record]:
     """VP1 cut from each long record by its best blastn hit to the serotype's checked VP1 set.
 
     blastn (-task blastn) finds VP1 at 70 to 100% identity; minimap2 missed
     most records below about 87% in a trial on SAT1, so it is not used.
+
+    `min_aligned` is the share of the template the hit must cover; a caller
+    slicing single sequencing reads, which may stop inside VP1, lowers it
+    and relies on `lo`. Each result's meta says how many bases of the span
+    the record left uncovered at either end (slice_pad_left, slice_pad_right,
+    in VP1's orientation) so the caller can pad the slice with N, and the
+    span's length as template_length.
+
+    `panel` is the serotype's panel VP1 genes. With it, the span every slice
+    is cut to is the panel gene's, from its start to its end plus
+    VP1_TAIL_AFTER_PANEL, found by a second blastn of the region around the
+    first hit; meta's slice_span names the panel gene. Without it, or when
+    the region finds no panel gene, the slice follows the nearest template's
+    own ends, as the context sets built before this were, and slice_span is
+    empty.
     """
     if not long_items or not vp1_set:
         skipped["long record, no VP1 set for serotype"] += len(long_items)
@@ -239,34 +272,68 @@ def slice_vp1(sero: str, long_items: List[Record], vp1_set: List[Tuple[str, str]
         _err(f"vp1_context: blastn failed for {sero}; long records skipped")
         skipped["long record, blast failed"] += len(long_items)
         return []
-    out: List[Record] = []
+    # First pass: where VP1 lies in each record, by the nearest template's ends.
+    # (index, meta, seq, hit, strand, start, end, span length), 0-based half-open on the record.
+    located: List[Tuple[int, Dict[str, str], str, List[str], str, int, int, int]] = []
     for i, (meta, seq) in enumerate(long_items):
         f = best.get(f"q{i}")
         if f is None:
             skipped["long record, no VP1 hit"] += 1
             continue
-        pident, qstart, qend = float(f[2]), int(f[4]), int(f[5])
-        sstart, send, qlen, slen = int(f[6]), int(f[7]), int(f[8]), int(f[9])
-        if (abs(send - sstart) + 1) / slen < MIN_QUERY_ALIGNED:
+        qstart, qend = int(f[4]), int(f[5])
+        sstart, send, slen = int(f[6]), int(f[7]), int(f[9])
+        if (abs(send - sstart) + 1) / slen < min_aligned:
             skipped["long record, VP1 hit too partial"] += 1
             continue
-        # Extend the hit by the template's unaligned ends so the slice is the whole gene.
         if sstart <= send:
             strand = "+"
             start, end = qstart - 1 - (sstart - 1), qend + (slen - send)
         else:
             strand = "-"
             start, end = qstart - 1 - (slen - sstart), qend + (send - 1)
+        located.append((i, meta, seq, f, strand, start, end, slen))
+
+    # Second pass: the ends of the span, from the panel gene. The region
+    # around the first cut, in VP1's orientation, against the serotype's
+    # panel genes; the best hit's unaligned ends extend it to the gene's
+    # start and to its end plus the tail.
+    span_hits: Dict[str, List[str]] = {}
+    windows: Dict[int, Tuple[int, int]] = {}
+    if panel:
+        queries = []
+        for i, _, seq, _, strand, start, end, _ in located:
+            w0, w1 = max(0, start - SPAN_SEARCH_MARGIN), min(len(seq), end + SPAN_SEARCH_MARGIN)
+            windows[i] = (w0, w1)
+            region = seq[w0:w1]
+            queries.append((f"w{i}", revcomp(region) if strand == "-" else region))
+        if queries:
+            span_hits = blast_best_hits(blastn, queries, panel, threads, f"{sero}_span") or {}
+
+    out: List[Record] = []
+    for i, meta, seq, f, strand, start, end, slen in located:
+        qlen = len(seq)
+        span_name, span_len = "", slen
+        g = span_hits.get(f"w{i}")
+        if g is not None and int(g[6]) <= int(g[7]):
+            gqs, gqe, gss, gse, gsl = int(g[4]), int(g[5]), int(g[6]), int(g[7]), int(g[9])
+            ws, we = gqs - 1 - (gss - 1), gqe + (gsl - gse) + VP1_TAIL_AFTER_PANEL   # on the oriented window
+            w0, w1 = windows[i]
+            start, end = (w0 + ws, w0 + we) if strand == "+" else (w1 - we, w1 - ws)
+            span_name, span_len = g[1], gsl + VP1_TAIL_AFTER_PANEL
+        short_left, short_right = max(0, -start), max(0, end - qlen)   # span bases past the record's ends
         start, end = max(0, start), min(qlen, end)
         piece = seq[start:end]
         if strand == "-":
             piece = revcomp(piece)
+            short_left, short_right = short_right, short_left
         if not (lo <= len(piece) <= hi):
             skipped["long record, slice not VP1 length"] += 1
             continue
         m = dict(meta)
         m.update(region_source=source_class(qlen), source_length=str(qlen),
-                 slice=f"{start + 1}-{end}({strand})", slice_identity=f"{pident:.1f}", slice_template=f[1],
+                 slice=f"{start + 1}-{end}({strand})", slice_identity=f"{float(f[2]):.1f}", slice_template=f[1],
+                 slice_span=span_name, slice_pad_left=str(short_left), slice_pad_right=str(short_right),
+                 template_length=str(span_len),
                  vp1_check_panel="", vp1_check_identity="", vp1_check_coverage="")
         out.append((m, piece))
     return out
@@ -352,9 +419,10 @@ def main() -> int:
     # Slice VP1 out of the long records, one blastn run per serotype, against
     # every checked VP1 record of that serotype plus its panel genomes' VP1.
     for sero, long_items in sorted(long_by_sero.items()):
-        vp1_set = [(n, s) for n, s in panel_seqs if serotype_of(n) == sero]
-        vp1_set += [(safe_name(m), s) for m, s in by_sero.get(sero, [])]
-        sliced = slice_vp1(sero, long_items, vp1_set, blastn, a.threads, a.min_length, a.max_length, skipped)
+        sero_panel = [(n, s) for n, s in panel_seqs if serotype_of(n) == sero]
+        vp1_set = sero_panel + [(safe_name(m), s) for m, s in by_sero.get(sero, [])]
+        sliced = slice_vp1(sero, long_items, vp1_set, blastn, a.threads, a.min_length, a.max_length, skipped,
+                           panel=sero_panel)
         _err(f"vp1_context: {sero:6s} sliced VP1 from {len(sliced)} of {len(long_items)} long records "
              f"({len(vp1_set)} VP1 templates)")
         by_sero[sero].extend(sliced)
@@ -422,7 +490,7 @@ def main() -> int:
         "vp1_check": f"blastn -task blastn against {panel.name}: best hit of the record's serotype covering "
                      f"at least {int(MIN_VP1_COVERAGE * 100)}% of the record",
         "slicing": "off" if a.no_slice else "blastn -task blastn against the checked VP1 set, best hit per record, "
-                                             "extended to the template's ends",
+                                             f"cut to the serotype's panel VP1 gene plus {VP1_TAIL_AFTER_PANEL} nt",
         "built": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "source_records": total,
         "kept": kept_total,

@@ -68,6 +68,50 @@ _DEFAULT_FONT_COLOR = "FF000000"
 # the whole table. On a big one it came back as "too large to display — open
 # the tree and click a branch", which is what the user had just done.
 _LOCUS_RE = re.compile(r"^\S+:\d+$")
+# A VP1 tree run writes its own SNP tables (VP1_cascade_table_nt.xlsx and the
+# aa one): the first column is `taxon`, the second the lineage, country and
+# year, and the site columns are `nt460` or `aa154`, positions in the VP1
+# alignment rather than on a genome.
+_VP1_SITE_RE = re.compile(r"^(?:nt|aa)\d+$")
+
+
+def _site_header(value) -> str | None:
+    """The header of a site column, or None for any other column.
+
+    A genome SNP table names its sites `contig:pos`; a VP1 table names them
+    `nt<pos>` or `aa<pos>`. Both shapes are SNP tables for the clade filter,
+    which only needs to know which columns hold calls."""
+    s = str(value).strip() if value is not None else ""
+    return s if s and (_LOCUS_RE.match(s) or _VP1_SITE_RE.match(s)) else None
+
+
+def _igv_locus(site: str) -> str | None:
+    """The site as a place IGV can go to, or None.
+
+    Only a genome coordinate qualifies. A VP1 alignment column is a position
+    in an alignment of many sequences, not on the reference any sample's reads
+    were mapped to, so on its own it names no place; a site resolver
+    (vp1_sites) can still map it per sample, see _cell_locus."""
+    return site if site and _LOCUS_RE.match(site) else None
+
+
+def _cell_locus(row_stem: str, site: str, site_resolver) -> tuple[str | None, str]:
+    """(locus, extra cell attributes) for a coloured cell of `row_stem` at `site`.
+
+    A genome site is its own locus and needs no attributes: the page's click
+    handler reads the locus off the column. A site a resolver maps, such as a
+    VP1 column taken back to the sample's own reference, differs from row to
+    row, so the cell carries it as ``data-locus`` with the mapping as its
+    hover text, and the handler prefers that to the column's entry."""
+    locus = _igv_locus(site)
+    if locus or not site_resolver:
+        return locus, ""
+    hit = site_resolver(row_stem, site)
+    if not hit:
+        return None, ""
+    locus, note = hit
+    return locus, (f' data-locus="{html.escape(locus, quote=True)}"'
+                   f' title="{html.escape(note, quote=True)}"')
 
 # --- Very large sheets -------------------------------------------------------
 #
@@ -174,9 +218,15 @@ def _strip_vcf_suffix(s: str) -> str:
     vSNP3 variant-alignment tables put names like
     `hCoV-19-deer-USA-IA-201788-2020-EPI_zc.vcf` in column 1. Step 1 sample
     directories are named after the bare stem.
+
+    An ONT sample's VCF is `<sample>_nanopore_zc.vcf`: vsnp3 adds the
+    `_nanopore` itself, and the Step 1 folder is still `<sample>`. Left in
+    place, the label matched the VCF database entry of the same spelling
+    before it ever reached the folder with the BAM, and every cell of the row
+    was drawn as calls-only.
     """
     out = s.strip()
-    for suffix in (".vcf.gz", ".vcf", "_zc"):
+    for suffix in (".vcf.gz", ".vcf", "_zc", "_nanopore"):
         if out.lower().endswith(suffix):
             out = out[: -len(suffix)]
     return out
@@ -833,9 +883,9 @@ def _detect_variant_table(ws) -> dict | None:
         v = cell.value
         if v is None:
             continue
-        s = str(v).strip()
-        if _LOCUS_RE.match(s):
-            positions[cell.column] = s
+        site = _site_header(v)
+        if site:
+            positions[cell.column] = site
     if len(positions) < 2:
         return None
     samples: dict[int, str] = {}
@@ -862,8 +912,12 @@ def _igv_cell_html(
     locus: str,
     this_loadable: bool = True,
     this_calls_only: bool = False,
+    note: str = "",
 ) -> str:
     """Wrap a variant cell's value in a full-cell IGV-launch anchor.
+
+    ``note``, when given, is the hover text instead of the plain "Open … at
+    locus": a VP1 table cell says which VP1 base of the sample the locus is.
 
     The whole cell is clickable — clicking anywhere in a colored variant
     cell opens the row's sample in IGV at this locus. (Previously a small
@@ -915,6 +969,8 @@ def _igv_cell_html(
     else:
         cls = "xlsx-igv-cell"
         title = f"Open {html.escape(this_stem)} in IGV at {html.escape(locus)}"
+    if note:
+        title = html.escape(note, quote=True)
     return (
         f'<a class="{cls}" href="{html.escape(this_href, quote=True)}" '
         f'target="vsnp_igv" rel="noopener" onclick="{onclick}" '
@@ -1496,8 +1552,15 @@ def render_window(
     max_rows: int,
     max_table_bytes: int = None,
     aliases=None,
+    site_resolver=None,
 ) -> str:
     """Render a bounded window of a very large sheet in one streaming pass.
+
+    ``site_resolver``, when given, is called as ``(row_stem, site)`` for a
+    coloured cell whose site is not a genome locus (a VP1 table's `nt460`)
+    and answers ``(locus, hover text)`` or None: see vp1_sites. A hit makes
+    the cell an IGV target carrying its own locus, since on such a table the
+    locus differs from row to row.
 
     Same per-cell appearance and same IGV behaviour as the full renderer — it
     reuses the identical style/value/link helpers, which all work on
@@ -1582,9 +1645,9 @@ def render_window(
             # needs them (they arrive first, so a single pass is enough).
             if row_idx == 1 and project:
                 for col_idx, cell in enumerate(row, start=1):
-                    v = getattr(cell, "value", None)
-                    if v is not None and _LOCUS_RE.match(str(v).strip()):
-                        positions[col_idx] = str(v).strip()
+                    site = _site_header(getattr(cell, "value", None))
+                    if site:
+                        positions[col_idx] = site
 
             # Column 1 of a data row is the sample label.
             row_stem = ""
@@ -1635,8 +1698,12 @@ def render_window(
                 # out from the cell's position — which removes an anchor
                 # carrying a duplicated href, onclick, title and target from
                 # every one of tens of thousands of cells.
-                if (row_stem and col_idx in positions
-                        and "background-color" in inline):
+                site_attrs = ""
+                locus = None
+                if row_stem and col_idx in positions and "background-color" in inline:
+                    locus, site_attrs = _cell_locus(
+                        row_stem, positions[col_idx], site_resolver)
+                if locus:
                     has_bam = samples_with_bams is None or row_stem in samples_with_bams
                     has_vcf = (samples_with_vcfs is not None
                                and row_stem in samples_with_vcfs)
@@ -1652,7 +1719,7 @@ def render_window(
                         calls_only.add(row_stem)
                     else:
                         classes.append("xlsx-variant")
-                attrs = f' class="{" ".join(classes)}"' if classes else ""
+                attrs = (f' class="{" ".join(classes)}"' if classes else "") + site_attrs
                 cells.append(f"<td{attrs}>{value}</td>")
             rows_cells.append(cells)
             bytes_so_far += sum(len(c) for c in cells)
@@ -1729,7 +1796,7 @@ def render_window(
         # Per-row sample stem and per-column locus, so the delegated IGV click
         # handler can resolve a cell without any per-cell markup.
         "row_samples": row_samples,
-        "loci": {str(k): v for k, v in positions.items()},
+        "loci": {str(k): v for k, v in positions.items() if _igv_locus(v)},
         "project": project or "",
     }
 
@@ -1747,6 +1814,7 @@ def render_filtered_window(
     max_rows: int,
     max_table_bytes: int = None,
     aliases=None,
+    site_resolver=None,
 ) -> dict:
     """Render a SNP table subset to a tree clade, in one streaming pass.
 
@@ -1869,9 +1937,9 @@ def render_filtered_window(
                 cf_sheet.capture(row_idx, row)
             if row_idx == 1:
                 for col_idx, cell in enumerate(row, start=1):
-                    v = getattr(cell, "value", None)
-                    if v is not None and _LOCUS_RE.match(str(v).strip()):
-                        positions[col_idx] = str(v).strip()
+                    site = _site_header(getattr(cell, "value", None))
+                    if site:
+                        positions[col_idx] = site
                 if len(positions) < 2:
                     # Not a variant table — a clade filter is meaningless here.
                     not_variant_table = True
@@ -1970,7 +2038,12 @@ def render_filtered_window(
                 if rot_class:
                     classes.append(rot_class)
                 value = style_memo.value_html(cell)
+                site_attrs = ""
+                locus = None
                 if row_stem and col_idx in positions and colored:
+                    locus, site_attrs = _cell_locus(
+                        row_stem, positions[col_idx], site_resolver)
+                if locus:
                     has_bam = samples_with_bams is None or row_stem in samples_with_bams
                     has_vcf = (samples_with_vcfs is not None
                                and row_stem in samples_with_vcfs)
@@ -1986,7 +2059,7 @@ def render_filtered_window(
                         calls_only.add(row_stem)
                     else:
                         classes.append("xlsx-variant")
-                attrs = f' class="{" ".join(classes)}"' if classes else ""
+                attrs = (f' class="{" ".join(classes)}"' if classes else "") + site_attrs
                 cells.append(f"<td{attrs}>{value}</td>")
             kept_frags.append(cells)
             kept_rows.append(row_idx)
@@ -2131,7 +2204,7 @@ def render_filtered_window(
     ]
     loci = {str(new_idx): positions[orig]
             for new_idx, orig in enumerate(kept_cols, start=1)
-            if orig in positions}
+            if orig in positions and _igv_locus(positions[orig])}
     style_css = "".join(f".{cls}{{{style}}}" for style, cls in style_classes.items())
     return {
         "unlinked": sorted(unlinked),
@@ -2652,6 +2725,7 @@ def xlsx_to_html(
     max_rows: int = DEFAULT_MAX_ROWS,
     download_href: str | None = None,
     aliases=None,
+    site_resolver=None,
 ) -> str:
     """Render the first (active) sheet of an xlsx file as a self-contained HTML page.
 
@@ -2808,12 +2882,20 @@ def xlsx_to_html(
             # (cell_inner wraps the value in an anchor); other cells render
             # their value bare.
             cell_inner = value
+            cell_locus, cell_note = None, ""
             if (
                 vtable
                 and cell.row in vtable["samples"]
                 and cell.column in vtable["positions"]
                 and any("background-color" in p for p in inline_parts)
             ):
+                site = vtable["positions"][cell.column]
+                cell_locus = _igv_locus(site)
+                if not cell_locus and site_resolver and row_stem_here:
+                    hit = site_resolver(row_stem_here, site)
+                    if hit:
+                        cell_locus, cell_note = hit
+            if cell_locus:
                 # Resolved once for the row above; the same stem decides
                 # loadability, the IGV track id and the row's entry in SAMPLES.
                 row_stem = row_stem_here
@@ -2829,9 +2911,10 @@ def xlsx_to_html(
                     value,
                     project=project,
                     this_stem=row_stem,
-                    locus=vtable["positions"][cell.column],
+                    locus=cell_locus,
                     this_loadable=this_loadable,
                     this_calls_only=this_calls_only,
+                    note=cell_note,
                 )
                 classes.append("xlsx-variant")
                 # Re-emit class attr — `attrs` already had it baked in above
@@ -2856,7 +2939,8 @@ def xlsx_to_html(
     # unaffected either way: on this path every variant cell carries its own
     # anchor, which the delegated handler deliberately leaves alone.
     aids_ok = vtable is not None and not merged_skip and not merge_anchors
-    loci_map = ({str(c): locus for c, locus in vtable["positions"].items()}
+    loci_map = ({str(c): locus for c, locus in vtable["positions"].items()
+                 if _igv_locus(locus)}
                 if aids_ok else {})
     samples_list = row_samples_full if aids_ok else []
 
@@ -3272,7 +3356,9 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     var rowIdx = tr.rowIndex;
     var colIdx = td.cellIndex + 1;
     var sample = SAMPLES[rowIdx];
-    var locus = LOCI[String(colIdx)];
+    // A cell that carries its own locus (a VP1 table, mapped per sample)
+    // wins over the column's entry, which such a table does not have.
+    var locus = td.getAttribute("data-locus") || LOCI[String(colIdx)];
     if (!sample || !locus) return;
     var url = "../../../?view=igv&tracks=" + encodeURIComponent(PROJECT + ":" + sample)
             + "&locus=" + encodeURIComponent(locus);

@@ -31,6 +31,16 @@ where the Step 2 tree viewer looks for .tre files.
 Tools: mafft (the fork's own env, conda_setup/fmdv_environment.yml); the tree
 from raxmlHPC (vsnp3 env) when on PATH, else iqtree2 or iqtree, else
 FastTree. Nothing in a shared environment is changed.
+
+RAxML runs in one of two modes (--mode). "fast", the default, is RAxML's
+rapid bootstrap under the CAT approximation of rate heterogeneity
+(-f a -m GTRCAT), the mode its manual recommends for large alignments: the
+bootstrap replicates and the search for the best tree run under CAT, and
+the final tree is scored under GAMMA. "thorough" runs the search under
+GTRGAMMA (-f a -m GTRGAMMA), several times slower on a tree of a few
+hundred VP1 sequences for a best tree that agrees with the fast one in all
+but the branches no bootstrap supports. Each mode has its own default
+bootstrap count (DEFAULT_BOOTSTRAPS); --bootstraps overrides it.
 """
 
 from __future__ import annotations
@@ -302,6 +312,27 @@ def collect_panel(lib: Path, serotype: Optional[str], samples_by_sero: Dict[str,
     return seqs, sources, rows, selection
 
 
+# The RAxML substitution model behind each mode, and the bootstrap count each
+# mode runs when none is asked for. The GUI (backend/app/main.py) carries the
+# same two tables; test_fmdv_vp1_tree_mode.py keeps them equal.
+TREE_MODES: Dict[str, str] = {"fast": "GTRCAT", "thorough": "GTRGAMMA"}
+DEFAULT_BOOTSTRAPS: Dict[str, int] = {"fast": 50, "thorough": 100}
+RAXML_SEED = "12345"
+
+
+def raxml_command(raxml: str, aln: Path, out_dir: Path, threads: int, bootstraps: int,
+                  model: str = "GTRCAT") -> List[str]:
+    """The RAxML command line for one tree: rapid bootstrap plus best-tree
+    search (-f a) when bootstraps > 0, a single search otherwise. The
+    PTHREADS binaries take -T; RAxML refuses -T 1, so two is the floor."""
+    cmd = [raxml, "-s", str(aln), "-n", "VP1", "-m", model, "-p", RAXML_SEED, "-w", str(out_dir)]
+    if "PTHREADS" in raxml:
+        cmd += ["-T", str(max(2, threads))]
+    if bootstraps > 0:
+        cmd += ["-f", "a", "-x", RAXML_SEED, "-#", str(bootstraps)]
+    return cmd
+
+
 def run(cmd: List[str], log: Path, cwd: Optional[Path] = None) -> int:
     with open(log, "a") as fh:
         fh.write("$ " + " ".join(cmd) + "\n")
@@ -309,33 +340,32 @@ def run(cmd: List[str], log: Path, cwd: Optional[Path] = None) -> int:
         return subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, cwd=cwd).returncode
 
 
-def build_tree(aln: Path, out_dir: Path, log: Path, threads: int, bootstraps: int) -> Tuple[str, Optional[Path]]:
-    """Newick path from whichever tree builder is on PATH, in order of preference."""
+def build_tree(aln: Path, out_dir: Path, log: Path, threads: int, bootstraps: int,
+               model: str = "GTRCAT") -> Tuple[str, str, Optional[Path]]:
+    """(builder, model, Newick path) from whichever tree builder is on PATH,
+    in order of preference. `model` is RAxML's; the fallbacks have one
+    model each and report it."""
     raxml = shutil.which("raxmlHPC-PTHREADS-AVX2") or shutil.which("raxmlHPC-PTHREADS") or shutil.which("raxmlHPC")
     if raxml:
-        cmd = [raxml, "-s", str(aln), "-n", "VP1", "-m", "GTRGAMMA", "-p", "12345", "-w", str(out_dir)]
-        if "PTHREADS" in raxml:
-            cmd += ["-T", str(max(2, threads))]
-        if bootstraps > 0:
-            cmd += ["-f", "a", "-x", "12345", "-#", str(bootstraps)]
+        cmd = raxml_command(raxml, aln, out_dir, threads, bootstraps, model)
         if run(cmd, log, out_dir) == 0:
             best = out_dir / ("RAxML_bipartitions.VP1" if bootstraps > 0 else "RAxML_bestTree.VP1")
             if best.is_file():
-                return "raxmlHPC", best
+                return "raxmlHPC", model, best
     iqtree = shutil.which("iqtree2") or shutil.which("iqtree")
     if iqtree:
         cmd = [iqtree, "-s", str(aln), "-m", "GTR+G", "-T", str(threads), "-pre", str(out_dir / "VP1"), "-quiet"]
         if bootstraps > 0:
             cmd += ["-B", str(max(1000, bootstraps))]
         if run(cmd, log, out_dir) == 0 and (out_dir / "VP1.treefile").is_file():
-            return "iqtree", out_dir / "VP1.treefile"
+            return "iqtree", "GTR+G", out_dir / "VP1.treefile"
     fasttree = shutil.which("FastTree") or shutil.which("fasttree")
     if fasttree:
         nwk = out_dir / "VP1.fasttree"
         with open(nwk, "w") as fh, open(log, "a") as lg:
             if subprocess.run([fasttree, "-nt", "-gtr", str(aln)], stdout=fh, stderr=lg).returncode == 0:
-                return "FastTree", nwk
-    return "", None
+                return "FastTree", "GTR", nwk
+    return "", "", None
 
 
 def main() -> int:
@@ -345,7 +375,11 @@ def main() -> int:
     ap.add_argument("--serotype", help="restrict samples and panel to one serotype, e.g. SAT1")
     ap.add_argument("--min-called", type=float, default=50.0, help="skip samples with less of VP1 called (%%)")
     ap.add_argument("--threads", type=int, default=4)
-    ap.add_argument("--bootstraps", type=int, default=100, help="0 for a best tree only")
+    ap.add_argument("--mode", choices=sorted(TREE_MODES), default="fast",
+                    help="fast: RAxML rapid bootstrap under GTRCAT (default); thorough: under GTRGAMMA")
+    ap.add_argument("--bootstraps", type=int, default=None,
+                    help="bootstrap replicates (default: fast %d, thorough %d); 0 for a best tree only"
+                         % (DEFAULT_BOOTSTRAPS["fast"], DEFAULT_BOOTSTRAPS["thorough"]))
     ap.add_argument("--per-topotype", type=int, default=20,
                     help="context backbone: at most this many sequences per topotype, chosen to span its "
                          "genetic range (0 = all)")
@@ -360,6 +394,8 @@ def main() -> int:
 
     project, lib = Path(a.project).expanduser().resolve(), Path(a.lib).expanduser().resolve()
     serotype = a.serotype.upper() if a.serotype else None
+    model = TREE_MODES[a.mode]
+    bootstraps = DEFAULT_BOOTSTRAPS[a.mode] if a.bootstraps is None else max(0, a.bootstraps)
     mafft = shutil.which("mafft")
     if not mafft:
         _err("vp1_tree: mafft is not on PATH. It is in the fork's own env: "
@@ -410,10 +446,14 @@ def main() -> int:
         # Written at the start with "running", so the Step 2 run list shows a
         # build in progress even after a backend restart has forgotten the job,
         # and again at the end with the outcome.
+        # The reference label is what the Step 2 run list shows for the
+        # run, so the mode, model and bootstrap count ride in it.
         (out_root / "run_metadata.json").write_text(json.dumps({
             "kind": "vp1_tree", "status": status, "started_at": started_at,
-            "dispatch_state": {"reference": f"VP1 panel ({serotype or 'all serotypes'})"},
+            "dispatch_state": {"reference": f"VP1 panel ({serotype or 'all serotypes'}), {a.mode} tree: "
+                                            f"{model}, {bootstraps} bootstraps"},
             "stamp": stamp, "serotype": serotype or "all",
+            "tree_mode": a.mode, "tree_model": model, "bootstraps": bootstraps,
             "comparison_samples": [s for s, _ in samples], "panel_sequences": len(panel),
             **extra,
         }, indent=1))
@@ -446,7 +486,7 @@ def main() -> int:
         _err(f"vp1_tree: mafft failed, see {log}")
         return 1
 
-    method, nwk = build_tree(aligned, out_dir, log, a.threads, a.bootstraps)
+    method, model_used, nwk = build_tree(aligned, out_dir, log, a.threads, bootstraps, model)
     if nwk is None:
         write_run_metadata("failed", error="no tree builder succeeded")
         _err(f"vp1_tree: no tree builder succeeded (raxmlHPC, iqtree2, FastTree), see {log}")
@@ -461,7 +501,8 @@ def main() -> int:
         "context_selection": selection,
         "context_rules": {"per_topotype": a.per_topotype, "backbone_pick": "farthest-point on k-mer distance",
                           "neighbours": a.neighbours, "collapse_identical": not a.no_collapse, "kmer": KMER},
-        "aligner": "mafft --auto", "tree": method, "bootstraps": a.bootstraps,
+        "aligner": "mafft --auto", "tree": method, "tree_mode": a.mode, "tree_model": model_used,
+        "bootstraps": bootstraps, "threads": a.threads,
         "alignment": str(aligned), "newick": str(tre),
     }
     (out_dir / "vp1_tree.json").write_text(json.dumps(summary, indent=1))
@@ -487,8 +528,9 @@ def main() -> int:
                                stdout=lg, stderr=lg)
     # The keys the Step 2 run list reads (status, started_at, reference), so
     # the folder shows as a finished run and not as one still running.
-    write_run_metadata("ok", tree=method)
-    _err(f"vp1_tree: {len(samples)} samples + {len(panel)} panel sequences, {method}, {tre}")
+    write_run_metadata("ok", tree=method, tree_model=model_used)
+    _err(f"vp1_tree: {len(samples)} samples + {len(panel)} panel sequences, {method} {model_used}, "
+         f"{bootstraps} bootstraps, {tre}")
     print(str(tre))
     return 0
 

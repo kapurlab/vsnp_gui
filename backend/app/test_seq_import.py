@@ -53,8 +53,21 @@ for i in range(0, 657, 10):
 VP1_B = "".join(VP1_B)
 FLANK5 = "".join(random.choice("ACGT") for _ in range(3000))
 FLANK3 = "".join(random.choice("ACGT") for _ in range(4500))
-GENOME = FLANK5 + VP1_A + FLANK3          # VP1 at 3001..3657
+GENOME = FLANK5 + VP1_A + FLANK3          # the panel gene at 3001..3657
 PANEL = [("SAT1-I_KM268899", VP1_A), ("O-EA-3_MN000001", VP1_B)]
+# What a slice is cut to: the panel gene plus the six bases after it, 3001..3663.
+VP1_SPAN = VP1_A + FLANK3[:ctx.VP1_TAIL_AFTER_PANEL]
+# The library's context template for SAT1: the same gene as its GenBank
+# annotation had it, nine bases early at the start and 21 short at the end
+# (645 nt), the way real templates vary. The slicer must not follow its ends.
+TEMPLATE_OFFSET = FLANK5[-9:] + VP1_A[:-21]
+
+
+_COMP = str.maketrans("ACGT", "TGCA")
+
+
+def RC(s: str) -> str:
+    return s.translate(_COMP)[::-1]
 
 
 def fake_blast(blastn, queries, subjects, threads, tag):
@@ -65,13 +78,22 @@ def fake_blast(blastn, queries, subjects, threads, tag):
     for qn, q in queries:
         for sn, s in subjects:
             pos = q.find(s)
-            if pos < 0:
-                if q == s[:len(q)]:        # a partial record over the start of the subject
-                    best[qn] = [qn, sn, "100.0", str(len(q)), "1", str(len(q)), "1", str(len(q)), str(len(q)), str(len(s)), "900"]
+            if pos >= 0:
+                best[qn] = [qn, sn, "100.0", str(len(s)), str(pos + 1), str(pos + len(s)), "1", str(len(s)),
+                            str(len(q)), str(len(s)), "1200"]
+                break
+            rpos = q.find(RC(s))
+            if rpos >= 0:                  # the subject on the query's minus strand: sstart > send
+                best[qn] = [qn, sn, "100.0", str(len(s)), str(rpos + 1), str(rpos + len(s)), str(len(s)), "1",
+                            str(len(q)), str(len(s)), "1200"]
+                break
+            if q == s[:len(q)]:            # a partial record over the start of the subject
+                best[qn] = [qn, sn, "100.0", str(len(q)), "1", str(len(q)), "1", str(len(q)), str(len(q)), str(len(s)), "900"]
                 continue
-            best[qn] = [qn, sn, "100.0", str(len(s)), str(pos + 1), str(pos + len(s)), "1", str(len(s)),
-                        str(len(q)), str(len(s)), "1200"]
-            break
+            head = q.find(s[:100])
+            if head >= 0 and q[head:] == s[:len(q) - head]:   # a read that ends inside the subject
+                k = len(q) - head
+                best[qn] = [qn, sn, "100.0", str(k), str(head + 1), str(len(q)), "1", str(k), str(len(q)), str(len(s)), "900"]
     return best
 
 
@@ -112,10 +134,10 @@ def make_lib(root: Path) -> Path:
     (lib / "panels").mkdir(parents=True)
     (lib / "panels" / "vp1.fasta").write_text("".join(f">{n}\n{s}\n" for n, s in PANEL))
     (lib / "vp1_context").mkdir()
-    (lib / "vp1_context" / "SAT1.fasta").write_text(f">SAT1-II_AB111111\n{VP1_A}\n")
+    (lib / "vp1_context" / "SAT1.fasta").write_text(f">SAT1-II_AB111111\n{TEMPLATE_OFFSET}\n")
     (lib / "vp1_context" / "SAT1.tsv").write_text(
         "\t".join(ctx.TSV_COLUMNS) + "\n" + "\t".join(
-            ["SAT1-II_AB111111", "SAT1", "II", "KENYA", "2010", "BOVINE", "AB111111", "657", "K/1/2010", "vp1_record"]
+            ["SAT1-II_AB111111", "SAT1", "II", "KENYA", "2010", "BOVINE", "AB111111", "645", "K/1/2010", "vp1_record"]
             + [""] * 7) + "\n")
     (lib / "lineages.json").write_text(json.dumps({"genomes": [{"safe": "SAT1-I_KM268899", "accession": "KM268899"}]}))
     return lib
@@ -181,13 +203,46 @@ def test_locate_preview_commit():
         recs = si.records_from_fasta(fa, "lab.fasta")
         gb = si.records_from_genbank(gb_record(GENOME[:7000]), "MN000002")
         gb[0]["role"] = "context"
-        pv = si.preview(recs + gb, project, lib, "sample", blastn="/fake/blastn")
+        # Two Sanger traces of VP1 length, as records_from_ab1 shapes them: a
+        # reverse read of the genome with flanks at both ends, and a forward
+        # read that stops inside VP1. Neither is a VP1 record to be taken whole.
+        def trace(name, seq):
+            return {"source": f"{name}.ab1", "kind": "ab1", "header": f"{name} Sanger trace", "name": name,
+                    "sequence": seq, "meta": {k: "" for k in si.META_FIELDS}, "role": "",
+                    "trace": {"quality": [50] * len(seq), "mean_quality": 50.0, "trim_start": 0,
+                              "trim_end": len(seq), "untrimmed_length": len(seq), "sample": ""}}
+        traces = [trace("trace-rev", RC(FLANK5[-18:] + VP1_A + FLANK3[:20])),      # 695 nt, VP1 on the minus strand
+                  trace("trace-partial", FLANK5[-60:] + VP1_A[:580]),              # 640 nt, stops 77 nt inside VP1
+                  trace("trace-stub", FLANK5[-60:] + VP1_A[:250])]                 # 310 nt, only 250 of VP1
+        pv = si.preview(recs + gb + traces, project, lib, "sample", blastn="/fake/blastn")
         rows = {r["name"]: r for r in pv["rows"]}
-        check(sorted(rows), ["EXISTING", "MN000002", "lab-consensus-1", "notfmdv", "short", "vp1only"], "one row per record")
+        check(sorted(rows), ["EXISTING", "MN000002", "lab-consensus-1", "notfmdv", "short", "trace-partial", "trace-rev", "trace-stub", "vp1only"], "one row per record")
+        t = rows["trace-rev"]
+        check((t["class"], t["serotype"], t["problem"]), ("trace", "SAT1", ""), "a VP1-length trace is typed and not refused")
+        check((t["vp1"]["start"], t["vp1"]["end"], t["vp1"]["strand"], t["vp1"]["length"], t["vp1"]["called_percent"], t["vp1"]["region_source"]),
+              (15, 677, "-", 663, 100.0, "imported_sliced_from_other"), "but sliced, not taken whole: flanks off, strand noted")
+        check((t["vp1"]["template"], t["vp1"]["span"]), ("SAT1-II_AB111111", "SAT1-I_KM268899"),
+              "placed by the nearest context record, its ends set by the panel gene")
+        plan_t, errs_t = si.build_plan(pv["token"], [dict(t, name="trace-rev")], project, lib)
+        check(errs_t, [], "a sliced trace plans without complaint")
+        check(plan_t["entries"][0]["vp1"]["sequence"] if plan_t["entries"] else None, VP1_SPAN,
+              "the VP1 written for a reverse read is on the plus strand, cut to the panel span")
+        p = rows["trace-partial"]
+        check((p["class"], p["problem"], p["vp1"]["start"], p["vp1"]["end"], p["vp1"]["length"], p["vp1"]["covered"], p["vp1"]["called_percent"]),
+              ("trace", "", 61, 640, 663, 580, 87.5), "a read that stops inside VP1 is kept, span length, 580 of 663 called")
+        plan_p, errs_p = si.build_plan(pv["token"], [dict(p, name="trace-partial")], project, lib)
+        check((errs_p, plan_p["entries"][0]["vp1"]["sequence"] if plan_p["entries"] else None), ([], VP1_A[:580] + "N" * 83),
+              "its VP1 is the read's bases padded with N to the span's end")
+        _, errs_c = si.build_plan(pv["token"], [dict(p, name="trace-partial", role="context")], project, lib)
+        check(any("cannot be a context record" in e for e in errs_c), True, "a partial read is refused as context")
+        s = rows["trace-stub"]
+        check("covers under 300 nt of VP1" in s["problem"] and "250 nt aligned" in s["problem"], True,
+              f"a read covering 250 nt of VP1 is refused and says so: {s['problem'][:90]}")
         g = rows["lab-consensus-1"]
         check(g["class"], "genome", "genome classified")
         check(g["serotype"], "SAT1", "serotype from the panel hit")
-        check((g["vp1"]["start"], g["vp1"]["end"], g["vp1"]["length"]), (3001, 3657, 657), "VP1 sliced at its coordinates")
+        check((g["vp1"]["start"], g["vp1"]["end"], g["vp1"]["length"]), (3001, 3663, 663),
+              "VP1 sliced to the panel span, not to the context template's 2992..3636")
         check(g["vp1"]["region_source"], "imported_sliced_from_genome", "slice provenance")
         check(g["problem"], "", "genome has no problem")
         v = rows["vp1only"]
@@ -222,12 +277,12 @@ def test_locate_preview_commit():
             check((d / f).is_file(), True, f"{f} written")
         cons = json.loads((d / "fmdv_consensus.json").read_text())
         check((cons["source"], cons["serotype"], cons["reference"], cons["vp1_length"], cons["vp1_called_percent"]),
-              ("imported", "SAT1", "", 657, 100.0), "fmdv_consensus.json for the tree")
+              ("imported", "SAT1", "", 663, 100.0), "fmdv_consensus.json for the tree")
         imp = si.read_import_json(d)
         check(imp["metadata"]["country"], "Ethiopia", "edited metadata kept")
         check(imp["metadata"]["topotype"], "I", "edited lineage kept")
         vp1 = (d / "lab-consensus-1_VP1.fasta").read_text().splitlines()
-        check("".join(vp1[1:]), VP1_A, "VP1 FASTA holds the slice")
+        check("".join(vp1[1:]), VP1_SPAN, "VP1 FASTA holds the slice")
         check(list((project / "step1").glob("*/*.fastq.gz")), [], "no reads inside step1/ folders")
         # A genome becomes simulated paired reads in download/; a VP1 record does not.
         check(imp["reads"], "simulated", "genome import marked simulated")
@@ -275,6 +330,37 @@ def test_locate_preview_commit():
         check(pv5["library"], {"path": str(nolib), "ready": False}, "the preview says the library is missing, and where")
         pv6 = si.preview(si.records_from_fasta(">y\n" + "ACGT" * 100 + "\n", "y.fasta"), project, nolib, "sample", mode="stock")
         check(pv6["library"], None, "a project that is not FMDV has no library to miss")
+
+
+def test_slice_span_is_the_panel_gene_not_the_template():
+    """The slicer places VP1 by the nearest context record and cuts it to the
+    panel gene's span plus the tail, whichever template won. Without the
+    panel, or when the region holds no panel gene, it keeps the template's
+    own ends, as the context sets were built."""
+    import collections
+    templates = [("SAT1-II_AB111111", TEMPLATE_OFFSET), ("SAT1-I_KM268899", VP1_A)]
+    panel = [("SAT1-I_KM268899", VP1_A)]
+    items = [({"serotype": "SAT1", "topotype": "", "accession": "g"}, GENOME),
+             ({"serotype": "SAT1", "topotype": "", "accession": "rev"}, RC(FLANK5[-300:] + VP1_A + FLANK3[:300]))]
+    got = {m["accession"]: (m, piece) for m, piece in
+           ctx.slice_vp1("SAT1", items, templates, "/fake/blastn", 1, 600, 700, collections.Counter(), panel=panel)}
+    m, piece = got["g"]
+    check((m["slice"], m["slice_template"], m["slice_span"], m["template_length"], piece),
+          ("3001-3663(+)", "SAT1-II_AB111111", "SAT1-I_KM268899", "663", VP1_SPAN),
+          "a genome's VP1 is cut to the panel span although the offset template was nearest")
+    m, piece = got["rev"]
+    check((m["slice"], m["slice_span"], piece), ("295-957(-)", "SAT1-I_KM268899", VP1_SPAN),
+          "the same span on the minus strand")
+    # The same genome with no panel to fix the ends: the template's own span.
+    (m, piece), = ctx.slice_vp1("SAT1", items[:1], templates, "/fake/blastn", 1, 600, 700, collections.Counter())
+    check((m["slice"], m["slice_span"], m["template_length"], piece), ("2992-3636(+)", "", "645", TEMPLATE_OFFSET),
+          "without the panel the slice follows the template's ends")
+    # A record that holds the template's VP1 but not the panel gene's last 21
+    # bases: the second alignment finds nothing and the template's span stands.
+    odd = [({"serotype": "SAT1", "topotype": "", "accession": "odd"}, FLANK5[-100:] + TEMPLATE_OFFSET + FLANK3[-100:])]
+    (m, piece), = ctx.slice_vp1("SAT1", odd, templates, "/fake/blastn", 1, 600, 700, collections.Counter(), panel=panel)
+    check((m["slice"], m["slice_span"], piece), ("101-745(+)", "", TEMPLATE_OFFSET),
+          "no panel gene in the region: the template's span is kept and slice_span is empty")
 
 
 def test_import_outside_fmdv_mode():
@@ -352,34 +438,76 @@ def test_import_record_read_under_either_name():
         check([p.parent.name for p in si.import_json_files(step1)], ["new", "old"], "both are listed, in sample order")
 
 
-def test_simulator_skips_n():
+def test_simulator_skips_long_masks_and_keeps_short_ones():
     import gzip
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        # 2,000 called bases, a 30-N mask, 1,500 called bases, a short 100-base island after more N
-        seq = GENOME[:2000] + "N" * 30 + GENOME[2000:3500] + "N" * 5 + GENOME[3500:3600]
+        # 2,000 called bases, a 30-N mask (a cut), 1,500 called bases, a 5-N
+        # mask (kept as N in the reads), a 100-base tail, a 40-N mask, a
+        # 100-base island too short for a read on its own
+        seq = (GENOME[:2000] + "N" * 30 + GENOME[2000:3500] + "N" * 5 + GENOME[3500:3600]
+               + "N" * 40 + GENOME[3600:3700])
         r1, r2 = root / "x_R1.fastq.gz", root / "x_R2.fastq.gz"
         stats = si.simulate_reads(seq, "x", r1, r2, depth=20)
-        check(stats["covered_bases"], 3500, "only the two long segments are covered")
+        check(stats["segments"], 3, "two long masks cut the record into three stretches")
+        check(stats["covered_bases"], 3600, "the called bases of the two long stretches are covered")
+        check(stats["masked_in_reads"], 5, "the short mask travels in the reads as N")
         check(stats["segments_too_short"], 1, "the 100-base island is skipped")
+        check(si.simulatable_bases(seq), 3600, "the preview figure agrees")
         with gzip.open(r1, "rt") as f1, gzip.open(r2, "rt") as f2:
             a = f1.read().splitlines(); b = f2.read().splitlines()
         reads1 = a[1::4]; reads2 = b[1::4]
+        quals1 = a[3::4]
         check(len(reads1), stats["pairs"], "R1 count")
         check(len(reads2), stats["pairs"], "R2 count")
-        check(all("N" not in r for r in reads1 + reads2), True, "no read carries an N")
         check(all(len(r) <= 250 for r in reads1), True, "read length")
         check(a[0].startswith("@SIMULATED:x:"), True, "header says simulated")
-        # Every R1 is a substring of a called segment, never spanning the mask.
-        segs = [GENOME[:2000], GENOME[2000:3500]]
-        check(all(any(r in sg for sg in segs) for r in reads1), True, "reads lie within called segments")
+        # Every R1 is a substring of a stretch, never spanning a cut; an N in
+        # a read is the record's own N and carries Phred 2.
+        segs = [GENOME[:2000], GENOME[2000:3500] + "N" * 5 + GENOME[3500:3600]]
+        check(all(any(r in sg for sg in segs) for r in reads1), True, "reads lie within the stretches")
+        with_n = [(r, q) for r, q in zip(reads1, quals1) if "N" in r]
+        check(len(with_n) > 0, True, "some reads carry the short mask")
+        check(all(q[i] == "#" for r, q in with_n for i, c in enumerate(r) if c == "N"), True, "an N has Phred 2")
+        check(all(q[i] == "I" for r, q in with_n for i, c in enumerate(r) if c != "N"), True, "a called base has Phred 40")
+        check(all("NNNNNN" not in r for r in reads1 + reads2), True, "no read spans a long mask")
         rc = str.maketrans("ACGT", "TGCA")
-        check(all(any(r.translate(rc)[::-1] in sg for sg in segs) for r in reads2), True, "R2 is the reverse complement of called sequence")
-        # depth about right: pairs * 2 * 250 / 3500 ~ 20
-        check(abs(stats["pairs"] * 500 / 3500 - 20) < 1.0, True, "depth near the target")
+        check(all(any(r.translate(rc)[::-1] in sg for sg in segs) for r in reads2), True, "R2 is the reverse complement of the stretch")
+        # depth about right: pairs * 2 * 250 / 3605 ~ 20
+        check(abs(stats["pairs"] * 500 / 3605 - 20) < 1.0, True, "depth near the target")
         # deterministic
         stats2 = si.simulate_reads(seq, "x", root / "y_R1.fastq.gz", root / "y_R2.fastq.gz", depth=20)
         check(gzip.open(root / "y_R1.fastq.gz", "rt").read() == gzip.open(r1, "rt").read(), True, "same name, same reads")
+
+
+def test_simulator_short_record_with_scattered_n():
+    """A 642-base VP1 with four single Ns, as a Sanger-derived record often is.
+    Before, each N cut the record and only the 347-base head was long enough
+    for a read; and that head, sampled with one fixed fragment, gave every
+    pair the same ends, so markdup left one read and nothing was called."""
+    import gzip
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        vp1 = GENOME[3000:3642]
+        seq = vp1[:347] + "N" + vp1[348:416] + "N" + vp1[417:425] + "N" + vp1[426:470] + "N" + vp1[471:]
+        r1, r2 = root / "v_R1.fastq.gz", root / "v_R2.fastq.gz"
+        stats = si.simulate_reads(seq, "v", r1, r2, depth=100)
+        check(stats["segments"], 1, "single Ns do not cut the record")
+        check(stats["covered_bases"], 638, "every called base is covered")
+        check(stats["masked_in_reads"], 4, "the four Ns ride along")
+        check(stats["segments_too_short"], 0, "nothing is skipped")
+        with gzip.open(r1, "rt") as f1, gzip.open(r2, "rt") as f2:
+            a = f1.read().splitlines(); b = f2.read().splitlines()
+        reads1 = a[1::4]; reads2 = b[1::4]
+        # The pairs differ in their ends, so deduplication cannot remove them all.
+        ends = {(x[:20], y[:20]) for x, y in zip(reads1, reads2)}
+        check(len(ends) > stats["pairs"] // 2, True, f"{len(ends)} distinct pairs of ends among {stats['pairs']} pairs")
+        # And the stretch no longer than the fragment is sampled all the way along.
+        starts = {int(h.split(":")[2]) for h in a[0::4]}
+        check(min(starts) <= 5, True, f"reads start near the first base (earliest {min(starts)})")
+        check(len(starts) > 50, True, f"{len(starts)} distinct start positions")
+        # A fixed stretch shorter than the fragment: every fragment is still at most the stretch.
+        check(all(len(r) == 250 for r in reads1), True, "full-length reads")
 
 
 def test_fetch_cache_and_errors():

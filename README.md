@@ -97,7 +97,7 @@ FASTQ → Step 1 (align + call) → QC Review → Step 2 (tree + matrix)
 1. **Create project** - Organizes your analysis
 2. **Add inputs** - Four ways, one at a time in the Inputs panel: a MinKNOW run
    folder, FASTQ files already on the server (or uploaded), **Sequences** (a
-   FASTA or GenBank file, or a GenBank accession), or SRA accessions
+   FASTA, GenBank or Sanger trace file, or a GenBank accession), or SRA accessions
 3. **Step 1: Grab ready-to-run samples** - Copies the downloaded FASTQs into Step 1, one folder per sample
 4. **Step 1 Run** - Aligns reads, calls SNPs (per sample)
 5. **Step 1 Results** - Review QC metrics, exclude bad samples

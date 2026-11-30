@@ -63,6 +63,63 @@ genomes into:
 
 The library path is `fmdv_reflib` in the user config, default `~/fmdv_refs`.
 
+### Adding a genome the 79 do not cover
+
+NanoFMDV's panel has no genome for some lineages that circulate. Measured
+22 November 2026 on 67 Ethiopian SAT2 VP1 records: the nearest panel SAT2
+genome was 75 to 81% identical and the chooser had no vote. 44 of the 67
+are within 1% of OQ557397 (ETH/2/2022) and the 1991 records are 84% from
+it, close to OQ557396 (ETH/2/91) instead; the other 23 are topotype XIII,
+the 2009 Ethiopian outbreak, for which no complete genome exists in GenBank
+or in the WRL set, so they stay on the least distant library genome with the
+`distant` and `ambiguous_vote` flags set. With both XIV genomes in the
+library they align against OQ557396 at 83% and finish Step 1, but only
+about 2% of the genome is called, so they come back untyped. A VP1-only
+import types them instead. One command adds a complete
+genome from GenBank:
+
+```
+fmdv_reflib.py add --lib ~/fmdv_refs --accession OQ557397 --serotype SAT2
+```
+
+`--lineage <topotype>` labels it in the picker; leave it out when the
+topotype is not established, and the genome is listed as unassigned, as
+NanoFMDV's own SAT2 KU821592 is. Both OQ557397 and OQ557396 are topotype
+XIV in the WRL sequence metadata, which the typing set has no record of, so
+`add` cannot name it from the library alone.
+
+It fetches the record, writes `genomes/<safe>.fasta`, enters the genome in
+`lineages.json` (so the picker shows the lineage) and `panels/genomes.fasta`,
+cuts its VP1 and appends it to `panels/vp1.fasta`, and fetches the GenBank
+annotation as `annotations` does. The VP1 comes from `--vp1-fasta` when
+given, else from the typing set's record of the same accession when that is
+a substring of the genome, else from blastn against the panel VP1s of the
+serotype (BLAST+ on PATH). With `--lineage`, the typing set's own copies of
+that accession are labelled too, for the reason given below. The isolate
+name and year come from the GenBank record unless `--isolate` and `--year`
+say otherwise. The Step 2 context
+database for the new reference is built as for any other
+(`fmdv_panel_build.sh <safe>`, then `fmdv_panel_register.py <safe>`), and
+context databases built earlier for other references do not hold the new
+genome until rebuilt. The sourmash signatures are not extended; nothing
+reads them.
+
+Once a reference laboratory names the topotype, `relabel` moves the label
+in by accession:
+
+```
+fmdv_reflib.py relabel --lib ~/fmdv_refs --accession OQ557397 --lineage XIV \
+  --source "WRL Pirbright sequence metadata"
+```
+
+The safe name carries the topotype, so the genome's FASTA, its annotation
+files, the panel entries, the hierarchy the picker shows and the typing
+set's own copies of that accession all move together. A label left in the
+typing set would still be quoted in the typing report, because that slice
+of the genome scores as well as the panel entry. `--source` is recorded on
+the record. The Step 2 context database is keyed by the safe name, so build
+and register it again under the new one.
+
 ### Mature protein features
 
 FMDV work is done in mature proteins and residue numbers within them, VP1
@@ -169,13 +226,31 @@ The chooser is competitive minimap2, after NanoFMDV (Shaw et al. 2025):
 
 1. The first 20,000 reads are mapped (`-c --secondary=no`, preset `map-ont`,
    or `sr` when the mean read length is under 300) to the 79 VP1 sequences.
-   Primary alignments with MAPQ 10 or more and at least 100 aligned bases
-   count. The in-scope genome whose VP1 collects the most aligned bases is
-   the reference, provided it has at least 20 reads; otherwise the same vote
-   is taken on the complete genomes; otherwise no reference is chosen and
-   the sample is skipped with a message in the log.
-2. The same reads are mapped to the 79 complete genomes for the serotype
-   composition and the identity of the reads to the chosen genome.
+   Every primary alignment of at least 100 aligned bases counts, whatever
+   its mapping quality. The in-scope genome whose VP1 collects the most
+   aligned bases is the reference, provided it has at least 20 reads;
+   otherwise the same vote is taken on the complete genomes; otherwise no
+   reference is chosen, the sample is left with exit code 3 and a Samples
+   list entry that says so, and a plain Run tries it again (the fix is on
+   the library side, see "Adding a genome").
+2. The same reads are mapped to the 79 complete genomes, primary alignments
+   with MAPQ 10 or more, for the serotype composition and the identity of
+   the reads to the chosen genome.
+
+Why the VP1 vote ignores mapping quality: MAPQ says how much better a
+read's best placement is than its second best. A sample whose lineage is 14
+to 15% from every panel VP1 of its serotype is about equally far from
+several of them, and minimap2 gives nearly every read MAPQ 0 although each
+aligns perfectly well. Measured 22 November 2026 on 14 Ethiopian O and A
+VP1 records: one sample's 256 reads all aligned to the VP1 panel at the same
+85% identity as a sample that chose without trouble, and 255 had MAPQ under
+10; with a MAPQ floor of 10 the chooser had no vote and the sample no
+reference. The result now carries `vote_reads_unambiguous` (reads at MAPQ
+10 or more on the chosen VP1) and `ambiguous_vote`, true when fewer than 20
+are: the sample's lineage has no genome in the library and the chosen one
+is the least distant. The genome panel keeps the MAPQ floor, because the
+conserved 3' half of the genome places at random between serotypes and
+would otherwise swamp the composition figures.
 
 VP1 decides because it is the serotype- and topotype-determining region:
 only reads carrying discriminating sequence vote, and the conserved 3' half
@@ -187,7 +262,10 @@ an O genome than to the library's A genome (the Pirbright A samples read as
 
 `fmdv_reference.json` in the sample directory records the choice, `vote`
 (`vp1` or `genome`), `f_match` (now the chosen genome's share of the
-in-scope vote, 0 to 1), `vote_reads`, the runner-up, `identity`,
+in-scope vote, 0 to 1), `vote_reads`, `vote_reads_unambiguous`,
+`ambiguous_vote`, the runner-up, `identity` (with `identity_basis`:
+`genome`, or `vp1` when no whole-genome alignment of the reads was
+unambiguous, as for a VP1-only record),
 `serotype_share` (VP1) and `serotype_share_genome`, `mixed`, and the top
 five hits on each panel. Two flags, both **warnings, never refusals**:
 
@@ -334,9 +412,9 @@ both.)
 The Inputs page in FMDV mode has an "Import sequences" block under the
 MinKNOW importer (`frontend/src/SeqImport.jsx`, `backend/app/seq_import.py`;
 the design and the alternatives rejected are in `FMDV_SEQ_IMPORT.md`). It
-takes FASTA or GenBank files, dropped or chosen, and GenBank accessions
-typed one per line, and shows one editable row per record before anything
-is written. Each record plays one of two roles:
+takes FASTA, GenBank or Sanger trace (`.ab1`) files, dropped or chosen, and
+GenBank accessions typed one per line, and shows one editable row per record
+before anything is written. Each record plays one of two roles:
 
 - a **sample** that is a genome (7,000 nt or more) becomes simulated
   paired reads in `download/<name>_R1.fastq.gz` and `_R2.fastq.gz` and goes
@@ -637,6 +715,25 @@ lookups inside a resolved folder use the folder's own name, so the stats
 workbook, the BAM, the reads ticket, the VCF editor and the variant lookup
 all answer for the label the tables use.
 
+**IGV from a VP1 table.** The site tables of a VP1 tree run
+(`VP1_cascade_table_nt.xlsx` and the sorted and amino acid ones) name their
+columns `nt<pos>`, the first row's VP1 position with gaps removed, or
+`aa<k>`, codon k on the alignment frame. Neither is a place on a genome, and
+each sample's reads were mapped to its own lineage genome, so a column has no
+single locus. A sample row's cell still opens IGV: the column is taken back
+to the alignment through the first row, to the sample's own VP1 position by
+counting the bases it has up to that column, and to its reference through
+the span its `<sample>_VP1.fasta` header gives (`VP1 <contig>:<start>-<end>`,
+written by `fmdv_consensus.py` from the reference-length consensus). The
+cell's hover text says which VP1 base of the sample the locus is, and a
+codon opens as a three-base range. Each click opens that sample's own
+reference, so two samples of different lineages cannot share one IGV
+window, as the viewer already says. Rows that are not project samples (the
+library genomes and typing set records in the neighbourhood) have no reads
+here and stay plain. A clade picked on the VP1 tree trims these tables like
+any other; the column choice keeps every site where a selected sample has a
+call, since the tables have no root row to compare against.
+
 ## Chooser test set
 
 `~/fmdv_run_test` on WGS3 also holds `20261114_FMDV_run2` and
@@ -788,13 +885,35 @@ collects every sample's `_VP1.fasta` with at least 50% of VP1 called
 (`--min-called`), adds the 79-genome VP1 panel (restricted to the serotype
 when one is given) and, when present, `lib/vp1_context/<SEROTYPE>.fasta`,
 the GenBank comparator set for that serotype (below). It aligns with mafft
-and builds the tree with
-raxmlHPC (GTRGAMMA, 100 rapid bootstraps; the vsnp3 env has it), falling
-back to iqtree then FastTree. Output goes to
+and builds the tree with raxmlHPC (the vsnp3 env has it), falling back to
+iqtree then FastTree. Output goes to
 `step2/<stamp>_VP1-tree[-SEROTYPE]/VP1/` with `VP1_input.fasta`,
 `VP1_aligned.fasta`, `VP1_<stamp>.tre` and `vp1_tree.json`, plus a
 `run_metadata.json` with `status: ok`, so the folder appears in the Step 2
 run list and the tree viewer shows it like any other group.
+
+RAxML runs in one of two modes, `--mode fast` (the default) or `--mode
+thorough`. Both are RAxML's rapid bootstrap plus best-tree search (`-f a`).
+The fast run uses the CAT approximation of rate heterogeneity (`-m GTRCAT`),
+the mode RAxML's manual recommends for large alignments: the bootstrap
+replicates and the tree search run under CAT and the final tree is scored
+under GAMMA. The thorough run searches under `-m GTRGAMMA`. Each mode has
+its own default bootstrap count, 50 for fast and 100 for thorough, and
+`--bootstraps` overrides it (0 builds the best tree alone). On a 230-sequence
+serotype A alignment of 960 columns on a 128-thread server with 8 threads,
+the thorough run took 151 s and the fast run 29 s with 20 bootstraps, 70 s
+with 50 and 103 s with 100; of the thorough tree's 121 splits with support
+of 70 or more, the fast tree with 50 bootstraps held 111 at that support and
+119 at any support. The site used for demonstrations runs the same
+alignments about 4.6 times slower, which put the thorough tree past ten
+minutes and the fast one near five. The mode, the model and the bootstrap
+count are recorded in `vp1_tree.json` (`tree_mode`, `tree_model`,
+`bootstraps`), in the run's `run_metadata.json` and in the reference label
+the Step 2 run list shows, and the sample and run reports name them with the
+tree. RAxML's thread count follows the machine: half the cores, between 2
+and 8, and never more than a session's core budget (`BDTOOLS_SESSION_CORES`).
+The cap is where the alignment stops rewarding threads: the same fast tree
+took 123 s with 2 threads, 87 s with 4, 70 s with 8 and 132 s with 16.
 
 mafft is not in the vsnp3 env and that env is not changed. The fork has its
 own `conda_setup/fmdv_environment.yml` (mafft, iqtree, seqkit):
@@ -805,8 +924,13 @@ with that instruction.
 In the GUI the same run is the "Build VP1 tree" button under the scope
 picker in the Step 1 pane. Its serotype list is the serotypes Step 1 placed
 samples on, with counts; one serotype per tree, since VP1 of two serotypes
-does not align in a way that means anything. `POST
-/api/projects/<p>/fmdv/vp1_tree` starts the script as a background job with
+does not align in a way that means anything. Beside it a Tree control
+offers Fast (GTRCAT) or Thorough (GTRGAMMA) and the bootstrap count, which
+picking a mode sets to that mode's default. `POST
+/api/projects/<p>/fmdv/vp1_tree` takes `serotype`, `mode` (`fast` or
+`thorough`), `bootstraps` (omitted: the mode's default) and `min_called`,
+answers with the model, count and thread count it chose, and
+starts the script as a background job with
 the env's `bin` first on PATH, then the backend's own (raxmlHPC). The
 backend finds that env as `<conda base>/envs/fmdv_gui` (CONDA_EXE's base,
 then miniforge3, miniconda3, anaconda3, mambaforge under the home

@@ -1,9 +1,10 @@
 # Importing sequences into FMDV mode
 
 > **Since v0.4.155 this is not FMDV-only.** Any project takes a FASTA or
-> GenBank record on the Sequences tab and makes simulated paired reads from
-> it (depth 100x by default, settable), so a published genome runs through
-> Step 1 and joins Step 2 like any sample. What stays FMDV-only is everything
+> GenBank record, or a Sanger trace, on the Sequences tab and makes simulated
+> paired reads from it (depth 100x by default, settable), so a published
+> genome runs through Step 1 and joins Step 2 like any sample. What stays
+> FMDV-only is everything
 > this note is about: locating VP1, reading the serotype and lineage, typing,
 > and the **context** role. Outside FMDV mode a record is simply a sample,
 > and neither the reference library nor BLAST+ has to be installed.
@@ -61,7 +62,7 @@ The importer writes, per sample:
 |---|---|
 | `<sample>_imported.fasta` | the record as given, header kept |
 | `<sample>_VP1.fasta` | VP1, the whole record when it is VP1 length, else the slice |
-| `fmdv_import.json` | provenance: source file or accession, original header, length, N count, class (vp1, P1, genome, other), slice coordinates, template record and identity, the metadata as entered, the sha256 of the input, who imported it and when |
+| `fmdv_import.json` | provenance: source file or accession, original header, length, N count, class (vp1, P1, genome, other), slice coordinates, the template record and identity to it, the panel gene whose span the slice was cut to, the metadata as entered, the sha256 of the input, who imported it and when |
 | `fmdv_consensus.json` | the compatibility record the tree reads: `source: imported`, `serotype`, `reference: ""`, `vp1_length`, `vp1_called_percent` (non-N fraction of the slice), `length`, `called_percent` |
 | `fmdv_vp1_type.json` | written by `fmdv_vp1_type.py --sample-dir`, run at import |
 
@@ -81,13 +82,34 @@ does for the collection: 600 to 700 nt is VP1, 1,200 to 2,500 is P1,
 7,000 or more is a genome, anything else over 700 is other. A VP1 record is
 checked against the panel VP1s by blastn (own serotype, 70 percent of the
 record aligned) and taken whole. A longer record has VP1 cut out by its
-best blastn hit against the checked VP1 set of its serotype, extended to
-the template's ends, kept when the slice is VP1 length and at least 80
-percent of the template aligned. This is the slicing already proven on
-2,980 collection records, so the code moves out of `fmdv_vp1_context.py`
-into a small shared module rather than being written twice. minimap2 is
-not used for the cut: it missed most records below 87 percent identity in
-the SAT1 trial.
+best blastn hit against the checked VP1 set of its serotype, kept when the
+slice is VP1 length and at least 80 percent of the template aligned. This
+is the slicing already proven on 2,980 collection records, so the code
+moves out of `fmdv_vp1_context.py` into a small shared module rather than
+being written twice. minimap2 is not used for the cut: it missed most
+records below 87 percent identity in the SAT1 trial.
+
+The nearest template says where VP1 is, not where it ends. The context
+records' ends follow their GenBank annotations, which differ: over the
+9,098 records of the built sets, most run six bases past the serotype's
+panel gene, about one in six stop where the panel gene stops, and a few
+hundred start or end tens of bases away (one O template is annotated as
+670 nt, one A template as 633). A slice that took its template's ends was
+a different gene from one template to the next, so a complete 639 nt
+serotype O record came out as 633 against one template and padded to 670
+against another. The slicer therefore aligns the region around the hit a
+second time, against the serotype's panel VP1 genes, and cuts every slice
+to the same span: the panel gene's start to its end plus six bases. The
+panel genes stop at the VP1/2A cleavage site (the KQ before 2A's LLNFDLLK,
+the 18-residue 2A); GenBank VP1 records, the reference laboratories' VP1
+sequences and so most of the collection count 2A's first two codons as
+VP1, 639 nt for serotype O against the panel's 633, and the six-base tail
+follows that convention so an imported VP1 is the same gene as the records
+it is placed among. A read that stops inside the span is padded with N to
+the span's end, and the import's provenance names both the template that
+placed the slice and the panel gene that set its ends. Where the region
+holds no panel gene, the template's own ends stand, as they did for the
+context sets built before this.
 
 A record under 600 nt, or one whose slice fails the VP1 check, is refused
 in the preview with the reason. A record of another virus fails the check
@@ -104,7 +126,12 @@ away. So a genome-class record becomes simulated paired reads in
 `download/`, with two provisos. The simulator is ours, not vsnp3's:
 `vsnp3_fasta_to_fastq.py` replaces every N and ambiguity code with a
 random base, so a masked consensus would come out as SNP clusters; ours
-cuts at every non-ACGT base and simulates nothing across the cut. And the
+carries a short mask (up to ten bases that are not A, C, G or T) into the
+reads as N at Phred 2, so the position reads back as N, and cuts the record
+at a longer mask, simulating nothing across the cut. Fragments vary between
+the read length and 400 bases rather than being one fixed size: a stretch no
+longer than the fragment would otherwise give every pair the same two ends,
+and vsnp3 takes its depth after duplicate removal. And the
 provenance has to travel: every read header says `SIMULATED`,
 `fmdv_import.json` says `reads: simulated`, the Results row is badged and
 its QC reads "n/a", because depth, mapping rate and coverage describe the
@@ -115,6 +142,37 @@ A record shorter than a genome (VP1, P1, a fragment) stays sequence-only:
 simulated reads from 639 nucleotides would give a sample with 8 percent of
 the genome covered and nothing for the whole-genome workflow to do, while
 typing and the tree need only the VP1.
+
+### Sanger traces
+
+A Sanger trace (`.ab1`, the ABIF file a capillary sequencer writes) is read
+as the sequence it holds, so a VP1 read from a reference laboratory enters
+the same way as a FASTA record. The import takes the basecalls and the Phred
+value the sequencer gave each base, parsed from the file directly, and trims
+the read by phred's rule: each base scores 0.05 minus its error probability,
+and the span with the highest running total is kept, which drops the tens of
+unreliable bases a trace opens and closes with. The record is named from the
+file, not from the name typed at the sequencer, which is often a well label;
+that name goes into the header beside how many bases were kept and their
+mean quality, and the preview row shows the same. The read stays on the
+strand it was sequenced on: the VP1 finder and the aligner take either, and a
+reverse read is not turned round on a guess at its file name. In an FMDV
+project every trace, whatever its length, has VP1 cut out by the blastn
+slicer rather than being taken whole as a VP1-length FASTA record is: a
+read carries primer and flanking bases and runs on whichever strand was
+sequenced, and the slicer trims the flanks and turns a reverse read round.
+A read is judged by how much of VP1 it covers, not by the 600 nt a
+deposited record must have: one covering at least 300 nt of VP1 is kept,
+and its VP1 is written padded with N over the bases of the span it did
+not reach, so the called fraction is honest and the VP1 tree's own gate on it
+(50 percent by default) decides whether the read is placed. A read that
+stops inside VP1 can only be a sample; the context set holds whole genes.
+Outside FMDV mode it becomes simulated reads like any record, and each base
+of those reads carries the trace's own quality value instead of the flat
+Phred 40, so a base the sequencer was unsure of stays low quality in every
+read covering it and is not asserted in the consensus. The import record
+keeps the trim span, the untrimmed length and the mean quality; the per-base
+values are in the reads.
 
 ## Context sequences in the project
 
@@ -231,7 +289,7 @@ the ONT importer does.
 
 One block on the Inputs page, "Import sequences", under "Import ONT run"
 and above "SRA Download", shown in FMDV mode only. It has a file chooser
-and drop zone for `.fasta`, `.fa`, `.gb` and `.gbk` files, and a text area
+and drop zone for `.fasta`, `.fa`, `.gb`, `.gbk` and `.ab1` files, and a text area
 for accessions, one per line. Both lead to the same preview table: one row
 per record with the fields above, a role switch, a tick box, the slice
 result (coordinates, template, identity, or the refusal), and whether the

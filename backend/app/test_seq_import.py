@@ -206,21 +206,30 @@ def test_locate_preview_commit():
                     "trace": {"quality": [50] * len(seq), "mean_quality": 50.0, "trim_start": 0,
                               "trim_end": len(seq), "untrimmed_length": len(seq), "sample": ""}}
         traces = [trace("trace-rev", FLANK3[:20] + RC(VP1_A) + FLANK5[-18:]),      # 695 nt, VP1 on the minus strand
-                  trace("trace-partial", FLANK5[-60:] + VP1_A[:580])]              # 640 nt, 580 of VP1
+                  trace("trace-partial", FLANK5[-60:] + VP1_A[:580]),              # 640 nt, stops 77 nt inside VP1
+                  trace("trace-stub", FLANK5[-60:] + VP1_A[:250])]                 # 310 nt, only 250 of VP1
         pv = si.preview(recs + gb + traces, project, lib, "sample", blastn="/fake/blastn")
         rows = {r["name"]: r for r in pv["rows"]}
-        check(sorted(rows), ["EXISTING", "MN000002", "lab-consensus-1", "notfmdv", "short", "trace-partial", "trace-rev", "vp1only"], "one row per record")
+        check(sorted(rows), ["EXISTING", "MN000002", "lab-consensus-1", "notfmdv", "short", "trace-partial", "trace-rev", "trace-stub", "vp1only"], "one row per record")
         t = rows["trace-rev"]
-        check((t["class"], t["serotype"], t["problem"]), ("vp1", "SAT1", ""), "a VP1-length trace is typed and not refused")
-        check((t["vp1"]["start"], t["vp1"]["end"], t["vp1"]["strand"], t["vp1"]["length"], t["vp1"]["region_source"]),
-              (21, 677, "-", 657, "imported_sliced_from_other"), "but sliced, not taken whole: flanks off, strand noted")
+        check((t["class"], t["serotype"], t["problem"]), ("trace", "SAT1", ""), "a VP1-length trace is typed and not refused")
+        check((t["vp1"]["start"], t["vp1"]["end"], t["vp1"]["strand"], t["vp1"]["length"], t["vp1"]["called_percent"], t["vp1"]["region_source"]),
+              (21, 677, "-", 657, 100.0, "imported_sliced_from_other"), "but sliced, not taken whole: flanks off, strand noted")
         plan_t, errs_t = si.build_plan(pv["token"], [dict(t, name="trace-rev")], project, lib)
         check(errs_t, [], "a sliced trace plans without complaint")
         check(plan_t["entries"][0]["vp1"]["sequence"] if plan_t["entries"] else None, VP1_A,
               "the VP1 written for a reverse read is on the plus strand")
         p = rows["trace-partial"]
-        check("too little of VP1" in p["problem"] and "580 nt aligned" in p["problem"], True,
-              f"a read covering 580 nt of VP1 is refused and says so: {p['problem'][:80]}")
+        check((p["class"], p["problem"], p["vp1"]["start"], p["vp1"]["end"], p["vp1"]["length"], p["vp1"]["covered"], p["vp1"]["called_percent"]),
+              ("trace", "", 61, 640, 657, 580, 88.3), "a read that stops inside VP1 is kept, template length, 580 of 657 called")
+        plan_p, errs_p = si.build_plan(pv["token"], [dict(p, name="trace-partial")], project, lib)
+        check((errs_p, plan_p["entries"][0]["vp1"]["sequence"] if plan_p["entries"] else None), ([], VP1_A[:580] + "N" * 77),
+              "its VP1 is the read's bases padded with N to the template's end")
+        _, errs_c = si.build_plan(pv["token"], [dict(p, name="trace-partial", role="context")], project, lib)
+        check(any("cannot be a context record" in e for e in errs_c), True, "a partial read is refused as context")
+        s = rows["trace-stub"]
+        check("covers under 300 nt of VP1" in s["problem"] and "250 nt aligned" in s["problem"], True,
+              f"a read covering 250 nt of VP1 is refused and says so: {s['problem'][:90]}")
         g = rows["lab-consensus-1"]
         check(g["class"], "genome", "genome classified")
         check(g["serotype"], "SAT1", "serotype from the panel hit")

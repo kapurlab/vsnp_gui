@@ -225,11 +225,17 @@ def check_vp1(items: List[Record], panel_seqs: List[Tuple[str, str]], blastn: st
 
 def slice_vp1(sero: str, long_items: List[Record], vp1_set: List[Tuple[str, str]],
               blastn: str, threads: int, lo: int, hi: int,
-              skipped: collections.Counter) -> List[Record]:
+              skipped: collections.Counter, min_aligned: float = MIN_QUERY_ALIGNED) -> List[Record]:
     """VP1 cut from each long record by its best blastn hit to the serotype's checked VP1 set.
 
     blastn (-task blastn) finds VP1 at 70 to 100% identity; minimap2 missed
     most records below about 87% in a trial on SAT1, so it is not used.
+
+    `min_aligned` is the share of the template the hit must cover; a caller
+    slicing single sequencing reads, which may stop inside VP1, lowers it
+    and relies on `lo`. Each result's meta says how many template bases the
+    record left uncovered at either end (slice_pad_left, slice_pad_right, in
+    the template's orientation) so the caller can pad the slice with N.
     """
     if not long_items or not vp1_set:
         skipped["long record, no VP1 set for serotype"] += len(long_items)
@@ -247,7 +253,7 @@ def slice_vp1(sero: str, long_items: List[Record], vp1_set: List[Tuple[str, str]
             continue
         pident, qstart, qend = float(f[2]), int(f[4]), int(f[5])
         sstart, send, qlen, slen = int(f[6]), int(f[7]), int(f[8]), int(f[9])
-        if (abs(send - sstart) + 1) / slen < MIN_QUERY_ALIGNED:
+        if (abs(send - sstart) + 1) / slen < min_aligned:
             skipped["long record, VP1 hit too partial"] += 1
             continue
         # Extend the hit by the template's unaligned ends so the slice is the whole gene.
@@ -257,16 +263,19 @@ def slice_vp1(sero: str, long_items: List[Record], vp1_set: List[Tuple[str, str]
         else:
             strand = "-"
             start, end = qstart - 1 - (slen - sstart), qend + (send - 1)
+        short_left, short_right = max(0, -start), max(0, end - qlen)   # template bases past the record's ends
         start, end = max(0, start), min(qlen, end)
         piece = seq[start:end]
         if strand == "-":
             piece = revcomp(piece)
+            short_left, short_right = short_right, short_left
         if not (lo <= len(piece) <= hi):
             skipped["long record, slice not VP1 length"] += 1
             continue
         m = dict(meta)
         m.update(region_source=source_class(qlen), source_length=str(qlen),
                  slice=f"{start + 1}-{end}({strand})", slice_identity=f"{pident:.1f}", slice_template=f[1],
+                 slice_pad_left=str(short_left), slice_pad_right=str(short_right), template_length=str(slen),
                  vp1_check_panel="", vp1_check_identity="", vp1_check_coverage="")
         out.append((m, piece))
     return out

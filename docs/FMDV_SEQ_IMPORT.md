@@ -140,8 +140,12 @@ project every trace, whatever its length, has VP1 cut out by the blastn
 slicer rather than being taken whole as a VP1-length FASTA record is: a
 read carries primer and flanking bases and runs on whichever strand was
 sequenced, and the slicer trims the flanks and turns a reverse read round.
-A read that covers under 600 nt of VP1 is refused, as any short record is,
-and one that covers more is kept as the partial VP1 it holds.
+A read is judged by how much of VP1 it covers, not by the 600 nt a
+deposited record must have: one covering at least 300 nt of VP1 is kept,
+and its VP1 is written padded with N over the template bases it did not
+reach, so the called fraction is honest and the VP1 tree's own gate on it
+(50 percent by default) decides whether the read is placed. A read that
+stops inside VP1 can only be a sample; the context set holds whole genes.
 Outside FMDV mode it becomes simulated reads like any record, and each base
 of those reads carries the trace's own quality value instead of the flat
 Phred 40, so a base the sequencer was unsure of stays low quality in every

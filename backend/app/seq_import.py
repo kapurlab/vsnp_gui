@@ -770,7 +770,13 @@ def locate_vp1(records: List[Dict], lib: Path, project_dir: Optional[Path], blas
             r["serotype_note"] = f"header says {stated}, nearest panel VP1 is {hit_sero} ({f[1]})"
         r["meta"]["serotype"] = stated or hit_sero
         r["panel_hit"] = {"name": f[1], "identity": float(f[2]), "aligned": int(f[3])}
-        if r["class"] == "vp1":
+        # A VP1-length FASTA record is taken whole. A Sanger trace of that
+        # length is not: a read carries primer and flanking bases at both
+        # ends and runs on whichever strand was sequenced, so it goes to the
+        # slicer with the long records, which cuts it at the template's ends
+        # and turns a reverse read round. Taken whole, a reverse read would
+        # go into the VP1 tree backwards.
+        if r["class"] == "vp1" and r.get("kind") != "ab1":
             cov = int(f[3]) / int(f[8])
             if cov < MIN_VP1_COVERAGE:
                 r["problem"] = f"VP1-length record but the nearest panel VP1 covers only {cov:.0%} of it: not VP1"
@@ -793,7 +799,14 @@ def locate_vp1(records: List[Dict], lib: Path, project_dir: Optional[Path], blas
         for i, r in enumerate(group):
             got = by_acc.get(f"q{i}")
             if got is None:
-                r["problem"] = f"no VP1 could be cut from this {r['class']} record (no usable hit to the {sero} VP1 set)"
+                # The slicer drops a record whose match to the VP1 set is too
+                # partial or whose cut would not be VP1 length; a read that
+                # stops inside VP1 is the usual case. Its panel hit is known,
+                # so say how much of the read that covered.
+                hit = r.get("panel_hit") or {}
+                r["problem"] = (f"no VP1 of {VP1_MIN}-{VP1_MAX} nt could be cut from this {r['class']} record: "
+                                f"it covers too little of VP1, or the cut falls outside that range "
+                                f"(nearest panel VP1 {hit.get('name', '?')}, {hit.get('aligned', '?')} nt aligned)")
                 continue
             m, piece = got
             start, end = m["slice"].split("(")[0].split("-")

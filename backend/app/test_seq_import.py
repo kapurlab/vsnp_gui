@@ -57,6 +57,13 @@ GENOME = FLANK5 + VP1_A + FLANK3          # VP1 at 3001..3657
 PANEL = [("SAT1-I_KM268899", VP1_A), ("O-EA-3_MN000001", VP1_B)]
 
 
+_COMP = str.maketrans("ACGT", "TGCA")
+
+
+def RC(s: str) -> str:
+    return s.translate(_COMP)[::-1]
+
+
 def fake_blast(blastn, queries, subjects, threads, tag):
     """What blastn would say for these sequences: a query hits a subject when
     the subject is a substring of it or equal to it. Columns as blast_best_hits
@@ -65,13 +72,22 @@ def fake_blast(blastn, queries, subjects, threads, tag):
     for qn, q in queries:
         for sn, s in subjects:
             pos = q.find(s)
-            if pos < 0:
-                if q == s[:len(q)]:        # a partial record over the start of the subject
-                    best[qn] = [qn, sn, "100.0", str(len(q)), "1", str(len(q)), "1", str(len(q)), str(len(q)), str(len(s)), "900"]
+            if pos >= 0:
+                best[qn] = [qn, sn, "100.0", str(len(s)), str(pos + 1), str(pos + len(s)), "1", str(len(s)),
+                            str(len(q)), str(len(s)), "1200"]
+                break
+            rpos = q.find(RC(s))
+            if rpos >= 0:                  # the subject on the query's minus strand: sstart > send
+                best[qn] = [qn, sn, "100.0", str(len(s)), str(rpos + 1), str(rpos + len(s)), str(len(s)), "1",
+                            str(len(q)), str(len(s)), "1200"]
+                break
+            if q == s[:len(q)]:            # a partial record over the start of the subject
+                best[qn] = [qn, sn, "100.0", str(len(q)), "1", str(len(q)), "1", str(len(q)), str(len(q)), str(len(s)), "900"]
                 continue
-            best[qn] = [qn, sn, "100.0", str(len(s)), str(pos + 1), str(pos + len(s)), "1", str(len(s)),
-                        str(len(q)), str(len(s)), "1200"]
-            break
+            head = q.find(s[:100])
+            if head >= 0 and q[head:] == s[:len(q) - head]:   # a read that ends inside the subject
+                k = len(q) - head
+                best[qn] = [qn, sn, "100.0", str(k), str(head + 1), str(len(q)), "1", str(k), str(len(q)), str(len(s)), "900"]
     return best
 
 
@@ -181,9 +197,30 @@ def test_locate_preview_commit():
         recs = si.records_from_fasta(fa, "lab.fasta")
         gb = si.records_from_genbank(gb_record(GENOME[:7000]), "MN000002")
         gb[0]["role"] = "context"
-        pv = si.preview(recs + gb, project, lib, "sample", blastn="/fake/blastn")
+        # Two Sanger traces of VP1 length, as records_from_ab1 shapes them: a
+        # reverse read with flanks at both ends, and a forward read that stops
+        # inside VP1. Neither is a VP1 record to be taken whole.
+        def trace(name, seq):
+            return {"source": f"{name}.ab1", "kind": "ab1", "header": f"{name} Sanger trace", "name": name,
+                    "sequence": seq, "meta": {k: "" for k in si.META_FIELDS}, "role": "",
+                    "trace": {"quality": [50] * len(seq), "mean_quality": 50.0, "trim_start": 0,
+                              "trim_end": len(seq), "untrimmed_length": len(seq), "sample": ""}}
+        traces = [trace("trace-rev", FLANK3[:20] + RC(VP1_A) + FLANK5[-18:]),      # 695 nt, VP1 on the minus strand
+                  trace("trace-partial", FLANK5[-60:] + VP1_A[:580])]              # 640 nt, 580 of VP1
+        pv = si.preview(recs + gb + traces, project, lib, "sample", blastn="/fake/blastn")
         rows = {r["name"]: r for r in pv["rows"]}
-        check(sorted(rows), ["EXISTING", "MN000002", "lab-consensus-1", "notfmdv", "short", "vp1only"], "one row per record")
+        check(sorted(rows), ["EXISTING", "MN000002", "lab-consensus-1", "notfmdv", "short", "trace-partial", "trace-rev", "vp1only"], "one row per record")
+        t = rows["trace-rev"]
+        check((t["class"], t["serotype"], t["problem"]), ("vp1", "SAT1", ""), "a VP1-length trace is typed and not refused")
+        check((t["vp1"]["start"], t["vp1"]["end"], t["vp1"]["strand"], t["vp1"]["length"], t["vp1"]["region_source"]),
+              (21, 677, "-", 657, "imported_sliced_from_other"), "but sliced, not taken whole: flanks off, strand noted")
+        plan_t, errs_t = si.build_plan(pv["token"], [dict(t, name="trace-rev")], project, lib)
+        check(errs_t, [], "a sliced trace plans without complaint")
+        check(plan_t["entries"][0]["vp1"]["sequence"] if plan_t["entries"] else None, VP1_A,
+              "the VP1 written for a reverse read is on the plus strand")
+        p = rows["trace-partial"]
+        check("too little of VP1" in p["problem"] and "580 nt aligned" in p["problem"], True,
+              f"a read covering 580 nt of VP1 is refused and says so: {p['problem'][:80]}")
         g = rows["lab-consensus-1"]
         check(g["class"], "genome", "genome classified")
         check(g["serotype"], "SAT1", "serotype from the panel hit")

@@ -136,8 +136,12 @@ that name goes into the header beside how many bases were kept and their
 mean quality, and the preview row shows the same. The read stays on the
 strand it was sequenced on: the VP1 finder and the aligner take either, and a
 reverse read is not turned round on a guess at its file name. In an FMDV
-project a trimmed trace of VP1 length is typed and placed on the tree like a
-VP1 FASTA record, and one under 600 nt is refused as any short record is.
+project every trace, whatever its length, has VP1 cut out by the blastn
+slicer rather than being taken whole as a VP1-length FASTA record is: a
+read carries primer and flanking bases and runs on whichever strand was
+sequenced, and the slicer trims the flanks and turns a reverse read round.
+A read that covers under 600 nt of VP1 is refused, as any short record is,
+and one that covers more is kept as the partial VP1 it holds.
 Outside FMDV mode it becomes simulated reads like any record, and each base
 of those reads carries the trace's own quality value instead of the flat
 Phred 40, so a base the sequencer was unsure of stays low quality in every

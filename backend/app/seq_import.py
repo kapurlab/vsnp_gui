@@ -802,6 +802,7 @@ def locate_vp1(records: List[Dict], lib: Path, project_dir: Optional[Path], blas
             long_by_sero.setdefault(r["meta"]["serotype"], []).append(r)
     for sero, group in long_by_sero.items():
         templates = context_vp1(lib, project_dir, sero)
+        sero_panel = [(n, s) for n, s in panel if ctx.serotype_of(n) == sero]
         if not templates:
             for r in group:
                 r["problem"] = f"no VP1 set for serotype {sero} to cut VP1 against"
@@ -818,7 +819,7 @@ def locate_vp1(records: List[Dict], lib: Path, project_dir: Optional[Path], blas
             if items:
                 by_acc.update({m["accession"]: (m, s) for m, s in
                                ctx.slice_vp1(sero, items, templates, blastn, threads, lo, VP1_MAX, skipped,
-                                             min_aligned=min_aligned)})
+                                             min_aligned=min_aligned, panel=sero_panel)})
         for r in group:
             got = by_acc.get(f"q{id(r)}")
             hit = r.get("panel_hit") or {}
@@ -837,7 +838,8 @@ def locate_vp1(records: List[Dict], lib: Path, project_dir: Optional[Path], blas
             start, end = m["slice"].split("(")[0].split("-")
             r["vp1"] = {"sequence": piece, "start": int(start), "end": int(end), "strand": m["slice"][-2],
                         "region_source": "imported_sliced_from_" + m["region_source"].replace("sliced_from_", ""),
-                        "template": m["slice_template"], "identity": float(m["slice_identity"]), "coverage": None}
+                        "template": m["slice_template"], "identity": float(m["slice_identity"]), "coverage": None,
+                        "span": m.get("slice_span", "")}
             if r["class"] == "trace":
                 pad_l, pad_r = int(m["slice_pad_left"]), int(m["slice_pad_right"])
                 r["vp1"].update(sequence="N" * pad_l + piece + "N" * pad_r, covered=len(piece),

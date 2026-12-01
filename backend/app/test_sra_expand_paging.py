@@ -112,12 +112,33 @@ def check_nothing_found_falls_back_to_the_input(monkey):
           "an accession eutils cannot expand is returned as itself")
 
 
+def check_the_concurrency_reaches_the_script(_monkey):
+    """The Settings pane offers a download parallelism. It is stored and shown,
+    so it has to arrive in the script: the value was passed nowhere for a while
+    and every run used the function's own default instead, which is invisible
+    from the interface because the setting still reads back as the user left
+    it."""
+    import re
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        for n in (1, 2, 6):
+            script = sra.build_download_script(
+                Path(td), ["SRR28841802", "SRR28841803"], False, concurrency=n)
+            check(re.findall(r"xargs\s+-P\s*(\d+)", script), [str(n)],
+                  f"concurrency {n} reaches the download loop")
+        script = sra.build_download_script(
+            Path(td), ["SRR28841802"], False, concurrency=0)
+        check(re.findall(r"xargs\s+-P\s*(\d+)", script), ["1"],
+              "and a nonsensical zero becomes one worker rather than none")
+
+
 def main() -> int:
     original = sra._eutils_get
     tests = [check_every_run_comes_back, check_a_set_larger_than_one_page,
              check_a_repeat_across_a_boundary_is_dropped,
              check_an_empty_page_stops_the_walk,
-             check_nothing_found_falls_back_to_the_input]
+             check_nothing_found_falls_back_to_the_input,
+             check_the_concurrency_reaches_the_script]
     try:
         for t in tests:
             t(lambda fn: setattr(sra, "_eutils_get", fn))

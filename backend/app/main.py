@@ -6297,6 +6297,10 @@ def sra_download(project: str, payload: SraRequest):
         download_root,
         expanded,
         cfg["sra"]["allow_insecure_https"],
+        # The setting the Settings pane offers. It was stored and shown but
+        # never passed, so every run used the function's own default whatever
+        # the user had chosen.
+        concurrency=cfg["sra"].get("max_parallel") or 4,
         step1_dir=project_dir / "step1",
         # Always at the top-level download/ (not the optional subfolder) so the
         # report endpoint has one fixed place to read regardless of subfolder.

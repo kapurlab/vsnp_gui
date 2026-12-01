@@ -257,6 +257,12 @@ def test_the_mode_is_turned_on_and_off():
         check(summary["mode"], "", "a plain project reports no mode rather than refusing")
         check(summary["built"]["panel"], False, "and says the panel is not built")
         check(summary["calls"], {}, "with no calls to report")
+        check("typing_ready" in summary, True,
+              "and whether a lineage can be called at all, since a missing BLAST+ "
+              "leaves samples uncalled without failing them")
+        check(rvfv_mode.typing_ready(str(lib)), False, "no blastn in an empty tools folder")
+        (lib / "blastn").write_text("#!/bin/sh\n")
+        check(rvfv_mode.typing_ready(str(lib)), True, "blastn in the tools folder is enough")
 
         summary = routes["rvfv_set"]("RVFV_demo", rvfv_mode.RvfvModePayload(mode="rvfv"))
         check(summary["mode"], "rvfv", "turning the mode on reports it on")

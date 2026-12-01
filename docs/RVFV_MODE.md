@@ -297,11 +297,32 @@ one of these, and RVFV lineages sit well above it on this marker.
   its own validation.
 - No reproduction from reads of a sample that is RVFV: both benchmarks run on
   marker sequences, not on a run through Step 1, and the checks below stop at
-  the mapping and at the caller. Public Illumina reads with published lineage
-  labels exist for this, in a project of 67 paired amplicon and whole-genome
-  runs whose sample names all appear in a published M-segment lineage table.
-  Their labels are 64 lineage C, 2 E and 1 A, so they test the mapping, the
-  segment consensus and the marker slice, not performance across lineages.
+  the mapping and at the caller. Public Illumina reads for this are BioProject
+  `PRJNA1106221`, genomic surveillance of RVFV in Kenya, Burundi and Rwanda:
+  67 runs, every one paired Illumina, 56 amplicon and 11 whole-genome, 14.7 GB
+  of FASTQ in all, with sample aliases by country (BDI, KEM, JU, RU and a P
+  series). Their published labels are 64 lineage C, 2 E and 1 A, so the set
+  tests the mapping, the segment consensus and the marker slice, not
+  performance across lineages. Read counts per run span 0.18 to several
+  million; `SRR28841864`, `SRR28841846` and `SRR28841823` are the smallest of
+  each kind and are enough to exercise the path.
+
+### One run from PRJNA1106221, end to end
+
+`SRR28841864`, the Kenyan amplicon sample, 175,863 read pairs, through Step 1
+in RVFV mode against `RVFV_A_ZH-548`: 27 seconds, and 93.3 percent of the
+three-segment genome called, by segment 90.4 L, 97.3 M and 95.2 S. The marker
+came out 99.0 percent called and the call is **lineage C**, nearest record
+`JF311378` from Madagascar at 99.0 percent identity, 31 bits ahead of the next
+lineage, with 117 of the 121 panel-variable sites covered. Lineage C is what
+this project's published labels give for all but three of its samples.
+
+BLAST+ was not on the path Step 1 ran under, so the sample came out of Step 1
+uncalled and the caller was run afterwards by hand. That is the designed
+behaviour, not a failure: the consensus and the slice are written, the sample
+is not failed, and the run log carries the reason. It is also why the mode
+reports `typing_ready` and the panel says so plainly, since otherwise a run
+types nothing and only the log knows.
 
 ### A sample that is not RVFV
 

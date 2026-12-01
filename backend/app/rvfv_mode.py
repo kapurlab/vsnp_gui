@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import shlex
+import shutil
 import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -166,9 +167,23 @@ def project_lineages(step1_dir: Path) -> Dict[str, Any]:
             "call_rate": round(sum(called.values()) / total, 3) if total else None}
 
 
-def mode_summary(project_dir: Path, lib: Path, mode: str) -> Dict[str, Any]:
+def typing_ready(env_bin: str = "") -> bool:
+    """Whether a lineage can actually be called: blastn on PATH, or in the
+    tools environment Step 1 runs under.
+
+    Worth its own answer because a missing BLAST+ does not fail a sample. Step
+    1 writes the consensus and the marker slice, leaves the sample uncalled and
+    says so only in the run log, so a panel that reported nothing but "ready"
+    would be describing a run that types nothing."""
+    if shutil.which("blastn"):
+        return True
+    return bool(env_bin) and (Path(env_bin) / "blastn").exists()
+
+
+def mode_summary(project_dir: Path, lib: Path, mode: str, env_bin: str = "") -> Dict[str, Any]:
     """What the interface needs to draw the mode, for ANY project: whether this
-    one is in RVFV mode, what the library has built, and the run's calls so far.
+    one is in RVFV mode, what the library has built, whether a call can be made
+    at all, and the run's calls so far.
 
     Unlike the typing endpoints this answers for a project that is not in RVFV
     mode, because the control that turns the mode on has to be drawn before the
@@ -176,6 +191,7 @@ def mode_summary(project_dir: Path, lib: Path, mode: str) -> Dict[str, Any]:
     out = panel_summary(lib)
     out["mode"] = MODE if mode == MODE else ""
     out["reference"] = REFERENCE
+    out["typing_ready"] = typing_ready(env_bin)
     out["calls"] = project_lineages(Path(project_dir) / "step1") if mode == MODE else {}
     return out
 
@@ -217,7 +233,8 @@ def make_router(load_config: Callable[[], Dict], project_dir_for: Callable[[Dict
         what has been called. Answers for any project, since the control that
         turns the mode on is drawn from it."""
         cfg, project_dir = _project(project)
-        return mode_summary(project_dir, lib_for(cfg), project_mode(project_dir))
+        return mode_summary(project_dir, lib_for(cfg), project_mode(project_dir),
+                            (tool_env() or {}).get("env_bin", ""))
 
     @router.post("/api/projects/{project}/rvfv")
     def rvfv_set(project: str, payload: RvfvModePayload):
@@ -236,7 +253,8 @@ def make_router(load_config: Callable[[], Dict], project_dir_for: Callable[[Dict
             # touched by the interface merely asking.
             if m != current:
                 update_meta(project_dir, {"mode": m})
-        return mode_summary(project_dir, lib_for(cfg), project_mode(project_dir))
+        return mode_summary(project_dir, lib_for(cfg), project_mode(project_dir),
+                            (tool_env() or {}).get("env_bin", ""))
 
     @router.post("/api/projects/{project}/rvfv/gn_type")
     def rvfv_gn_type(project: str, payload: GnTypeRequest):

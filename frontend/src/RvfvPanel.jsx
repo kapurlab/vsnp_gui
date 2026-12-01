@@ -78,6 +78,13 @@ export default function RvfvPanel({ apiBase, project, info, busy = false, onInfo
             {panel.scheme ? ` of the ${panel.scheme} scheme` : ""}
             {panel.digest ? <> (panel <code>{String(panel.digest).slice(0, 12)}</code>)</> : null}.
           </div>
+          {info?.typing_ready === false ? (
+            <div style={{ marginTop: "0.35em", fontWeight: 600 }}>
+              BLAST+ is not on the path Step 1 runs under, so no lineage will be called. The
+              consensus and the Gn slice are still written, and the run log says the same.
+              Install BLAST+ in the tools environment, then type the samples again here.
+            </div>
+          ) : null}
           <div style={{ marginTop: "0.35em" }}>
             {calls.samples
               ? <>

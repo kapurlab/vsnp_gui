@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 _NCBI_API_KEY = (os.environ.get("NCBI_API_KEY") or "").strip()
 _MIN_INTERVAL = 0.11 if _NCBI_API_KEY else 0.40
 _RETRY_BACKOFFS = (1.0, 2.0, 4.0, 8.0)  # seconds to wait between retries on 429
+# Runs fetched per efetch call when expanding a project. NCBI's own guidance is
+# to page large sets rather than ask for everything at once.
+_EFETCH_PAGE = 200
 
 _last_call_at = 0.0
 
@@ -138,27 +141,49 @@ def is_valid_accession(acc: str) -> bool:
 
 
 def _expand_single(accession: str) -> List[str]:
+    """Every run under one project, study, experiment or sample accession.
+
+    esearch returns 20 ids unless it is told otherwise, and those 20 used to be
+    the whole answer: a BioProject of 67 runs quietly became its first 20, the
+    download script was built from them, and the job then reported success. So
+    the search asks for the history instead and efetch is paged over it, with
+    the count as the only thing that decides when to stop."""
     try:
         xml_data = _eutils_get(
             "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
-            f"?db=sra&term={accession}&usehistory=y",
+            f"?db=sra&term={accession}&usehistory=y&retmax=0",
             timeout=10,
         )
         root = ET.fromstring(xml_data)
-        ids = [e.text for e in root.findall(".//Id") if e.text]
-        if not ids:
+        count_text = (root.findtext(".//Count") or "0").strip()
+        count = int(count_text) if count_text.isdigit() else 0
+        web_env = root.findtext(".//WebEnv")
+        query_key = root.findtext(".//QueryKey")
+        if not count or not web_env or not query_key:
             return [accession]
-        fetch_xml = _eutils_get(
-            "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
-            f"?db=sra&id={','.join(ids)}",
-            timeout=30,
-        )
-        fetch_root = ET.fromstring(fetch_xml)
-        runs = [
-            run.get("accession")
-            for run in fetch_root.findall(".//RUN")
-            if run.get("accession")
-        ]
+        runs: List[str] = []
+        seen = set()
+        for start in range(0, count, _EFETCH_PAGE):
+            fetch_xml = _eutils_get(
+                "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
+                f"?db=sra&WebEnv={web_env}&query_key={query_key}"
+                f"&retstart={start}&retmax={_EFETCH_PAGE}",
+                timeout=60,
+            )
+            fetch_root = ET.fromstring(fetch_xml)
+            page = [run.get("accession") for run in fetch_root.findall(".//RUN")
+                    if run.get("accession")]
+            if not page:
+                # A page that returns nothing means the history is exhausted or
+                # expired; stop rather than spin through the remaining offsets.
+                break
+            for acc in page:
+                if acc not in seen:
+                    seen.add(acc)
+                    runs.append(acc)
+        if runs and len(runs) < count:
+            logger.warning("%s: eutils reported %d runs but returned %d",
+                           accession, count, len(runs))
         return runs or [accession]
     except (urllib.error.HTTPError, urllib.error.URLError, ET.ParseError, TimeoutError) as e:
         raise SRAExpansionError(f"could not resolve {accession}: {type(e).__name__}: {e}") from e

@@ -166,6 +166,67 @@ Zero errors on 42 selected sequences does not establish field accuracy. The
 sequences are the panel's own, and every one of them has a published label
 derived from the same marker.
 
+### Against published assignments from another method
+
+The leave-one-out above shows the rule is consistent with the labels its own
+panel was built from. The second mode shows something else: whether the call
+agrees with an assignment somebody published by a different method, on
+sequences the panel mostly does not hold.
+
+```
+bin/rvfv_benchmark.py --lib <library> --out <dir> \
+  --published-labels <csv> [--accession-column Accession] [--lineage-column Lineage] \
+  [--note-column Note] [--cache <dir>]
+```
+
+Each accession's M record is fetched from GenBank and cached, the marker is cut
+from it by blastn, every panel record of that same accession is withheld, and
+the production rule runs. Rows the published method itself left unassigned are
+reported apart rather than scored.
+
+Run on 1 December 2026 against a published per-accession lineage table from a
+phylogenetic classifier on near-complete M sequences, 218 accessions, 8 of them
+unassigned by that method:
+
+**209 of 210 scored accessions agree, 99.5 percent, with no wrong calls.**
+
+| published lineage | scored | agree | disagree | no call |
+|---|---|---|---|---|
+| A | 11 | 11 | 0 | 0 |
+| B | 1 | 1 | 0 | 0 |
+| C | 78 | 78 | 0 | 0 |
+| D | 1 | 0 | 0 | 1 |
+| E | 3 | 3 | 0 | 0 |
+| F | 1 | 1 | 0 | 0 |
+| G | 3 | 3 | 0 | 0 |
+| H | 92 | 92 | 0 | 0 |
+| I | 2 | 2 | 0 | 0 |
+| K | 3 | 3 | 0 | 0 |
+| L | 8 | 8 | 0 | 0 |
+| M | 1 | 1 | 0 | 0 |
+| N | 5 | 5 | 0 | 0 |
+| O | 1 | 1 | 0 | 0 |
+
+201 of the agreeing accessions are not in the panel at all, so this is
+agreement on sequences the caller had not seen, not self-consistency. The one
+no call is the panel's only lineage D record: withholding it leaves no D in the
+panel, and the caller reported a tie with E and G rather than naming one, which
+is the same behaviour the leave-one-out showed.
+
+Correct calls ran from 97.8 to 100 percent identity with margins of 5 to 59
+bits. Two correct calls sat at 5 bits, inside the range of the false
+assignments below, so the margin remains a figure to read rather than a
+threshold to trust.
+
+The eight accessions the published method left unassigned, where its bootstrap
+support fell below its own threshold, were all assigned a lineage here, one of
+them on a 1-bit margin. That is not evidence this method is better. It is the
+same overconfidence the panel-coverage test below measures, showing up where an
+independent method declined to commit.
+
+The label table used for that run carries no licence, so it is an input fetched
+at run time and named by path, never copied into this repository.
+
 ### The limit this measured
 
 Five queries belong to lineages with no other representative, so after
@@ -202,8 +263,12 @@ one of these, and RVFV lineages sit well above it on this marker.
 - No canonical-SNP caller. Published lineage-associated SNP profiles exist, but
   several alleles occur in more than one lineage, so a SNP caller would need
   its own validation.
-- No reproduction yet on sequencing reads of our own: the benchmark runs on
-  public marker sequences, not on a run through Step 1.
+- No reproduction yet from reads: both benchmarks run on marker sequences, not
+  on a run through Step 1. Public Illumina reads with published lineage labels
+  exist for this, in a project of 67 paired amplicon and whole-genome runs whose
+  sample names all appear in a published M-segment lineage table. Their labels
+  are 64 lineage C, 2 E and 1 A, so they test the mapping, the segment
+  consensus and the marker slice, not performance across lineages.
 
 ## Tests
 

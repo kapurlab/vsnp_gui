@@ -236,6 +236,50 @@ def test_the_three_isolates_and_the_reference():
           "every isolate carries all three segments")
 
 
+def test_the_marker_cut_puts_back_what_blastn_trimmed():
+    """blastn ends an alignment at a mismatch, so a record whose last marker
+    bases differ from the reference's reports a short alignment. The cut has to
+    be extended by the query offsets or every such record is refused as "not
+    the marker's length" (which is what happened to the first 218 published
+    accessions tried). Needs BLAST+; skipped without it."""
+    import shutil
+    blastn = shutil.which("blastn")
+    if not blastn:
+        return
+    # A non-repetitive marker, fixed but not patterned: blastn splits a
+    # repeating sequence into several short alignments, which would test the
+    # fixture rather than the cut.
+    import random
+    rnd = random.Random(20261201)
+    ref = "".join(rnd.choice("ACGT") for _ in range(LENGTH))
+    # A record carrying the marker at an offset, with both end bases changed.
+    flank_left, flank_right = "".join(rnd.choice("ACGT") for _ in range(120)), \
+        "".join(rnd.choice("ACGT") for _ in range(60))
+    swap = {"A": "C", "C": "A", "G": "T", "T": "G"}
+    inner = swap[ref[0]] + ref[1:-1] + swap[ref[-1]]
+    record = flank_left + inner + flank_right
+    cut = reflib.cut_marker(record, ref, blastn)
+    check(cut is not None, True, "a record whose marker ends differ is still cut")
+    if cut:
+        piece, hit = cut
+        check(len(piece), len(ref), "the cut is the marker's full length, not the aligned length")
+        check(piece, inner, "and it is the record's own marker, end bases included")
+        check((hit["start"], hit["end"]), (121, 120 + len(ref)), "at the interval it occupies")
+        check(hit["aligned"] < len(ref), True, "while the alignment itself was shorter")
+        check(hit["extended"], len(ref) - hit["aligned"], "and the shortfall is recorded")
+    # The reverse complement of the same record must give the same marker back.
+    rc = record.translate(reflib._REVCOMP)[::-1]
+    cut_rc = reflib.cut_marker(rc, ref, blastn)
+    check(cut_rc is not None and cut_rc[0] == inner, True,
+          "a record deposited on the other strand yields the same marker")
+    if cut_rc:
+        check(cut_rc[1]["strand"], "minus", "and says which strand it came from")
+    # A record that stops inside the marker cannot be cut.
+    check(reflib.cut_marker(flank_left + inner[:200], ref, blastn), None,
+          "a record that ends inside the marker is refused")
+    check(reflib.cut_marker("ACGT" * 50, ref, blastn), None, "and so is one the marker does not hit")
+
+
 def test_zz_no_failures():
     assert not FAILS, "\n".join(FAILS)
 

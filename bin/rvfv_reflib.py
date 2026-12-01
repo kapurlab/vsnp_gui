@@ -143,6 +143,29 @@ def fetch_blob(spec: Dict, local: Optional[Path] = None, repo: str = GITHUB_REPO
     return data
 
 
+def efetch(accession: str, rettype: str, email: str, attempts: int = 4, backoff: float = 2.0) -> str:
+    """fmdv_reflib's EUtils fetch, retried on a throttle or a transient error.
+
+    NCBI answers 429 when several fetches run at once, and a library build is
+    several hundred of them. Without a retry the build dies part way through
+    and, worse, a benchmark reports the accessions it could not fetch as though
+    GenBank had no record for them. Each attempt waits longer than the last."""
+    last: Optional[Exception] = None
+    for attempt in range(attempts):
+        try:
+            return fmdv_reflib._efetch(accession, rettype, email)
+        except OSError as exc:            # HTTPError and URLError are both OSError
+            code = getattr(exc, "code", None)
+            if code is not None and code not in (429, 500, 502, 503, 504):
+                raise
+            last = exc
+            if attempt + 1 < attempts:
+                wait = backoff * (2 ** attempt)
+                _err(f"reflib: {accession}: {exc}; retrying in {wait:.0f}s")
+                time.sleep(wait)
+    raise last if last else OSError(f"{accession}: no answer from NCBI")
+
+
 def read_fasta_text(text: str) -> List[Tuple[str, str]]:
     out: List[Tuple[str, str]] = []
     name, buf = None, []
@@ -221,7 +244,7 @@ def fetch_segments(lib: Path, email: str, delay: float = 0.4) -> Dict[str, int]:
         parts: List[Tuple[str, str]] = []
         for seg in SEGMENTS:
             acc = iso["segments"][seg]
-            text = fmdv_reflib._efetch(acc, "fasta", email)
+            text = efetch(acc, "fasta", email)
             recs = read_fasta_text(text)
             if not recs or not recs[0][1]:
                 raise SystemExit(f"{acc}: no sequence came back from NCBI")
@@ -289,7 +312,7 @@ def fetch_annotations(lib: Path, email: str, proteins: bool = False) -> None:
             chunks: List[str] = []
             for seg in SEGMENTS:
                 acc = iso["segments"][seg]
-                text = fmdv_reflib._efetch(acc, rettype, email)
+                text = efetch(acc, rettype, email)
                 chunks.append(fmdv_reflib._bare_gbk(text, acc) if ext == ".gbk"
                               else fmdv_reflib._bare_gff(text, acc))
                 time.sleep(0.4)
@@ -416,29 +439,52 @@ def build_panel(lib: Path, alignment: Optional[Path] = None, table: Optional[Pat
     return panel_version(lib, rows, marker)
 
 
+_REVCOMP = str.maketrans("ACGTRYKMBDHVNacgtrykmbdhvn", "TGCAYRMKVHDBNtgcayrmkvhdbn")
+
+
 def cut_marker(seq: str, marker_seq: str, blastn: str) -> Optional[Tuple[str, Dict]]:
     """The marker cut out of one M-segment record by blastn against the
-    coordinate reference's marker. Returns (slice, hit) or None. A record
-    that is already the marker's length and aligns end to end comes back
-    unchanged."""
+    coordinate reference's marker. Returns (slice, hit) or None.
+
+    The window is the best alignment EXTENDED to the whole marker by its query
+    offsets. blastn trims an alignment at a mismatch, so a record whose last
+    two marker bases differ from the reference's reports a 488-column
+    alignment; cutting what blastn reported would hand back a slice two bases
+    short of the marker and it would be refused downstream. The query offsets
+    say how much to put back at each end.
+
+    An alignment carrying gaps is refused: the panel is column-aligned, so a
+    record with an indel inside the marker cannot be placed by coordinates
+    alone, and silently cutting a window of the right length would shift its
+    columns."""
     with tempfile.TemporaryDirectory() as tmp:
         q, s = Path(tmp) / "q.fasta", Path(tmp) / "s.fasta"
         q.write_text(f">marker\n{marker_seq}\n")
         s.write_text(f">record\n{seq}\n")
         p = subprocess.run([blastn, "-task", "blastn", "-query", str(q), "-subject", str(s),
-                            "-outfmt", "6 sstart send pident length bitscore sstrand"],
+                            "-outfmt", "6 sstart send qstart qend pident length bitscore sstrand gaps"],
                            capture_output=True, text=True)
     rows = [ln.split("\t") for ln in p.stdout.splitlines() if ln.strip()]
     if not rows:
         return None
-    best = max(rows, key=lambda f: float(f[4]))
-    sstart, send = int(best[0]), int(best[1])
-    lo, hi = min(sstart, send), max(sstart, send)
+    best = max(rows, key=lambda f: float(f[6]))
+    sstart, send, qstart, qend = (int(best[0]), int(best[1]), int(best[2]), int(best[3]))
+    identity, aligned, gaps = float(best[4]), int(best[5]), int(best[8])
+    strand = best[7]
+    qlen = len(marker_seq)
+    if gaps:
+        return None
+    if strand == "minus":
+        lo, hi = send - (qlen - qend), sstart + (qstart - 1)
+    else:
+        lo, hi = sstart - (qstart - 1), send + (qlen - qend)
+    if lo < 1 or hi > len(seq):
+        return None                    # the record stops inside the marker
     piece = seq[lo - 1:hi]
-    if best[5] == "minus":
-        piece = piece[::-1].translate(str.maketrans("ACGTNacgtn", "TGCANtgcan"))
-    return piece.upper(), {"start": lo, "end": hi, "identity": float(best[2]),
-                           "aligned": int(best[3]), "strand": best[5]}
+    if strand == "minus":
+        piece = piece.translate(_REVCOMP)[::-1]
+    return piece.upper(), {"start": lo, "end": hi, "identity": identity, "aligned": aligned,
+                           "strand": strand, "extended": qlen - aligned}
 
 
 def add_accessions(lib: Path, accessions: Sequence[str], email: str, lineage: str = "",
@@ -477,7 +523,7 @@ def add_accessions(lib: Path, accessions: Sequence[str], email: str, lineage: st
                      "pass --lineage with --label-source to enter it, or leave it out")
                 continue
             label, source = lineage, label_source
-        recs = read_fasta_text(fmdv_reflib._efetch(acc, "fasta", email))
+        recs = read_fasta_text(efetch(acc, "fasta", email))
         if not recs or not recs[0][1]:
             _err(f"reflib: {acc}: no sequence came back from NCBI")
             continue

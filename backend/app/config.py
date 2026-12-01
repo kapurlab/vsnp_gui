@@ -199,6 +199,29 @@ def fmdv_reflib(cfg: Dict[str, Any]) -> Path:
     return Path(own).expanduser() if own else fmdv_reflib_default()
 
 
+# The RVFV reference library (bin/rvfv_reflib.py): the three-segment
+# coordinate reference and the versioned Gn panel. Looked for in the same
+# three places as the FMDV one, for the same reasons, and keyed on marker.json
+# because that is the file both the consensus and the caller need.
+def rvfv_reflib_candidates() -> List[Path]:
+    """Every place an RVFV library is looked for, in the order tried."""
+    return [_SITE_ROOT / "refs" / "rvfv", DB_ROOT / "rvfv" / "rvfv_refs", HOME_DIR / "rvfv_refs"]
+
+
+def rvfv_reflib_default() -> Path:
+    candidates = rvfv_reflib_candidates()
+    for lib in candidates:
+        if (lib / "marker.json").is_file():
+            return lib
+    return candidates[-1]
+
+
+def rvfv_reflib(cfg: Dict[str, Any]) -> Path:
+    """Where this launch reads the RVFV reference library from."""
+    own = str(cfg.get("rvfv_reflib") or "").strip()
+    return Path(own).expanduser() if own else rvfv_reflib_default()
+
+
 # The library's reference_options/ holds one ordinary vsnp3 reference folder
 # per lineage genome (FASTA, GenBank, GFF, <name>_define_filter.xlsx,
 # <name>_remove_from_analysis.xlsx). FMDV mode hands those folders to vsnp3

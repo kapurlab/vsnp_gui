@@ -142,6 +142,7 @@ def _step1_status_from_disk(stored: Any, dir_mtime: Optional[int]) -> Optional[D
 from app.config import (
     load_config, save_config, SITE_ROOT, TOOLS_ROOT, DB_ROOT, CONFIG_PATH,
     apply_site_paths, set_path_override, site_path_defaults, fmdv_reflib, fmdv_reflib_candidates,
+    rvfv_reflib,
 )
 from app.jobs import JobManager
 from app import name_aliases
@@ -152,6 +153,7 @@ from app import step1_staging
 from app import ont_import
 from app import seq_import
 from app import fmdv_tree_progress
+from app import rvfv_mode
 from app import duration
 from app import ref_contigs
 from app import igv_annotation
@@ -6886,6 +6888,12 @@ def _step1_dispatch(
     assemble_unmap_flag = "-assemble_unmap" if payload.assemble_unmap else ""
     nanopore_flag = "--nanopore" if payload.nanopore else ""
     fmdv_mode = _project_mode(project_dir) == "fmdv"
+    # RVFV mode: one three-segment coordinate reference for the whole project,
+    # and two scripts after each sample (per-segment consensus, then the M/Gn
+    # lineage call). No chooser and no primer clipping, so the only thing Step 1
+    # needs from this mode is the reference argument and one after-sample line.
+    rvfv_project = _project_mode(project_dir) == rvfv_mode.MODE
+    rvfv_after_sample_line = "    :"
     fmdv_choose_lines: List[str] = []
     if fmdv_mode:
         # The project-level reference token becomes a SCOPE that bounds the
@@ -6966,6 +6974,17 @@ def _step1_dispatch(
             "    echo \"FMDV: primers are clipped from long single-file reads only; these reads go to vSNP3 as they are\" | tee -a \"$LOG\"",
             "  fi",
         ]
+    elif rvfv_project:
+        fmdv_run_report_line = ":"
+        rvfv_lib = rvfv_reflib(cfg)
+        ready = rvfv_mode.library_ready(rvfv_lib)
+        if not ready["reference"]:
+            raise HTTPException(status_code=400, detail=(
+                f"RVFV mode: no reference folder at {ready['reference_folder']}. Build the library once "
+                "with bin/rvfv_reflib.py build --lib <library>, then its panel with "
+                "bin/rvfv_reflib.py panel --lib <library>."))
+        ref_arg, rvfv_after_sample_line = rvfv_mode.step1_plan(rvfv_lib, sys.executable)
+        payload.reference = rvfv_mode.REFERENCE
     else:
         fmdv_run_report_line = ":"
         # Auto-populate reference from project.json if not supplied in payload
@@ -7161,7 +7180,7 @@ def _step1_dispatch(
             # Days, hours, minutes, seconds — a sample that ran for 47283s
             # said so and nothing else (app.duration, human_duration).
             "    echo \"Duration: $(human_duration ${DURATION})  (${DURATION} seconds)\" | tee -a \"$LOG\"",
-            (fmdv_consensus_line if fmdv_mode else "    :"),
+            (fmdv_consensus_line if fmdv_mode else rvfv_after_sample_line),
             "  else",
             "    echo \"Error: exit $STATUS\" | tee -a \"$LOG\"",
             "    FAIL=1",
@@ -9412,6 +9431,8 @@ def _qc_rows_for_export(project_dir: Path, step1_dir: Path) -> List[Dict[str, An
     _flag_imported_rows(rows, step1_dir)
     if mode == "fmdv":
         _fmdv_flag_qc_rows(rows, step1_dir)
+    elif mode == rvfv_mode.MODE:
+        rvfv_mode.flag_rows(rows, step1_dir)
     return rows
 
 
@@ -9470,6 +9491,8 @@ def qc_summary(project: str, refresh: int = 0):
     _flag_imported_rows(rows, step1_dir)
     if mode == "fmdv":
         _fmdv_flag_qc_rows(rows, step1_dir)
+    elif mode == rvfv_mode.MODE:
+        rvfv_mode.flag_rows(rows, step1_dir)
     _annotate_qc_rows(rows, _resolve_qc_thresholds(cfg, project_dir))
     return {
         "status": "ready",
@@ -15721,3 +15744,18 @@ def step2_reference_audit_fix(project: str, payload: ReferenceAuditFix):
         "recollected": recollected, "dropped": dropped, "skipped": skipped,
         "audit": _step2_reference_audit(cfg, project_dir),
     }
+
+
+# RVFV mode's own endpoints (backend/app/rvfv_mode.py): the project-wide Gn
+# lineage call and the panel's provenance. Registered here, at the end of the
+# module, because the router is built from the helpers above it. Nothing in
+# rvfv_mode imports main, so the mode stays in one file.
+app.include_router(rvfv_mode.make_router(
+    load_config=load_config,
+    project_dir_for=_project_dir_for,
+    project_mode=_project_mode,
+    lib_for=rvfv_reflib,
+    start_job=job_manager.start_job,
+    tool_env=_fmdv_tree_env,
+    job_cwd=Path(__file__).resolve().parent.parent,
+))

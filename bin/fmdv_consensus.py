@@ -54,6 +54,26 @@ def read_fasta(path: Path) -> Tuple[str, str]:
     return name, "".join(seq)
 
 
+def read_fasta_records(path: Path) -> List[Tuple[str, str]]:
+    """Every record as (name, sequence). read_fasta above keeps the last name
+    and joins the sequence, which is right for a one-record FMDV reference and
+    wrong for a segmented one, so a segmented caller uses this instead
+    (bin/rvfv_consensus.py)."""
+    out: List[Tuple[str, str]] = []
+    name, seq = None, []
+    with open(path) as fh:
+        for line in fh:
+            if line.startswith(">"):
+                if name is not None:
+                    out.append((name, "".join(seq)))
+                name, seq = line[1:].split()[0], []
+            else:
+                seq.append(line.strip())
+    if name is not None:
+        out.append((name, "".join(seq)))
+    return out
+
+
 def write_fasta(path: Path, name: str, seq: str, width: int = 70) -> None:
     with open(path, "w") as fh:
         fh.write(f">{name}\n")
@@ -61,12 +81,16 @@ def write_fasta(path: Path, name: str, seq: str, width: int = 70) -> None:
             fh.write(seq[i:i + width] + "\n")
 
 
-def vcf_calls(vcf: Path, alt_qual: float) -> Tuple[Dict[int, str], List[int], int]:
+def vcf_calls(vcf: Path, alt_qual: float, chrom: Optional[str] = None) -> Tuple[Dict[int, str], List[int], int]:
     """(substitutions by 1-based position, zero-coverage positions, ambiguous count).
 
     vsnp3's zero-coverage VCF holds only what differs from a plain reference
     run: the SNP calls, and one record per position with no reads (REF=N).
-    AC=1 is vsnp3's ambiguous call; it becomes N rather than a base."""
+    AC=1 is vsnp3's ambiguous call; it becomes N rather than a base.
+
+    `chrom` keeps only that CHROM's records. A one-chromosome reference needs
+    no filter, but on a segmented reference the same position exists on every
+    segment, so a segmented caller passes one at a time."""
     subs: Dict[int, str] = {}
     zero: List[int] = []
     ambiguous = 0
@@ -76,6 +100,8 @@ def vcf_calls(vcf: Path, alt_qual: float) -> Tuple[Dict[int, str], List[int], in
                 continue
             f = line.rstrip("\n").split("\t")
             if len(f) < 8:
+                continue
+            if chrom is not None and f[0] != chrom:
                 continue
             pos, ref, alt, qual, info = int(f[1]), f[3], f[4], f[5], f[7]
             if ref == "N" and alt == ".":
@@ -103,11 +129,13 @@ def vcf_calls(vcf: Path, alt_qual: float) -> Tuple[Dict[int, str], List[int], in
     return subs, zero, ambiguous
 
 
-def low_depth(samtools: str, bam: Path, ref: Path, length: int, min_depth: int) -> List[int]:
+def low_depth(samtools: str, bam: Path, ref: Path, length: int, min_depth: int,
+              chrom: Optional[str] = None) -> List[int]:
     """1-based positions covered by fewer than min_depth reads, from the BAM.
 
     `samtools depth -a` so uncovered positions are reported as 0 rather than
-    left out. The VCF's zero-coverage records are a subset of this."""
+    left out. The VCF's zero-coverage records are a subset of this. `chrom`
+    keeps one reference sequence's rows, for a segmented reference."""
     p = subprocess.run([samtools, "depth", "-a", "-J", "--reference", str(ref), str(bam)],
                        capture_output=True, text=True, check=True)
     seen = set()
@@ -115,6 +143,8 @@ def low_depth(samtools: str, bam: Path, ref: Path, length: int, min_depth: int) 
     for line in p.stdout.splitlines():
         f = line.split("\t")
         if len(f) < 3:
+            continue
+        if chrom is not None and f[0] != chrom:
             continue
         pos, dp = int(f[1]), int(f[2])
         seen.add(pos)
@@ -124,7 +154,8 @@ def low_depth(samtools: str, bam: Path, ref: Path, length: int, min_depth: int) 
     return sorted(set(out))
 
 
-def pileup_majority(samtools: str, bam: Path, ref: Path, min_depth: int, min_frac: float) -> Dict[int, Tuple[str, int, int]]:
+def pileup_majority(samtools: str, bam: Path, ref: Path, min_depth: int, min_frac: float,
+                    chrom: Optional[str] = None) -> Dict[int, Tuple[str, int, int]]:
     """Positions whose read majority is a single base at >= min_frac of
     depth >= min_depth: {pos: (base, count, depth)}. One mpileup pass over
     the genome. Used to find substitutions vsnp3's caller left out of the
@@ -136,6 +167,8 @@ def pileup_majority(samtools: str, bam: Path, ref: Path, min_depth: int, min_fra
     for line in p.stdout.splitlines():
         f = line.split("\t")
         if len(f) < 5:
+            continue
+        if chrom is not None and f[0] != chrom:
             continue
         pos, refb, bases = int(f[1]), f[2].upper(), f[4]
         # Strip indel runs and read start/end marks, then count bases.

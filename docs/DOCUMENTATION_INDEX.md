@@ -27,6 +27,12 @@ This project includes comprehensive documentation based on the vSNP3 pipeline (S
 - Design and measurements: **[FMDV_MODE.md](FMDV_MODE.md)**
 - Importing FASTA and GenBank accessions, the design and what was rejected: **[FMDV_SEQ_IMPORT.md](FMDV_SEQ_IMPORT.md)**
 
+### **For RVFV (Rift Valley fever virus) projects**
+👉 Start with: **[RVFV_MODE.md](RVFV_MODE.md)**
+- The M segment's Gn marker, the Grobbelaar A to O scheme, and how the panel is built and versioned
+- The decision rule, what a result reports, and the leave-one-out benchmark against published labels
+- What the benchmark showed the rule cannot do, and what is deliberately not built yet
+
 ### **For Alpha Testers / Collaborators**
 👉 Start with: **[ALPHA_TESTING.md](ALPHA_TESTING.md)**
 - Quick setup guide for collaborators

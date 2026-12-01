@@ -8891,7 +8891,7 @@ export default function App() {
                     onChange={(s) => { setFmdvScope(s); setFmdvMode(true, s); }}
                   />
                 </>
-              ) : projectReference ? (
+              ) : rvfvOn ? null : projectReference ? (
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
                   <span
                     style={{

@@ -23,6 +23,13 @@ export default function RvfvPanel({ apiBase, project, info, busy = false, onInfo
   const marker = info?.marker || {};
   const calls = info?.calls || {};
   const missing = ["reference", "marker", "panel"].filter((k) => !built[k]);
+  // marker.json carries the interval as its parts, and the panel counts its
+  // lineages as a table of lineage to record count, not as a total.
+  const interval = marker.chrom && marker.start && marker.end
+    ? `${marker.chrom}:${marker.start}-${marker.end}` : "";
+  const lineageCount = panel.lineages && typeof panel.lineages === "object"
+    ? Object.keys(panel.lineages).length
+    : (typeof panel.lineages === "number" ? panel.lineages : null);
 
   async function recall() {
     if (!project) return;
@@ -64,10 +71,11 @@ export default function RvfvPanel({ apiBase, project, info, busy = false, onInfo
         <>
           <div>
             Every sample is mapped to <code>{info?.reference}</code>. The lineage is read from{" "}
-            {marker.interval ? <code>{marker.interval}</code> : "the Gn marker"}
+            {interval ? <code>{interval}</code> : "the Gn marker"}
             {typeof marker.length === "number" ? `, ${marker.length} nt` : ""}, against{" "}
             {typeof panel.records === "number" ? `${panel.records} panel records` : "the panel"}
-            {typeof panel.lineages === "number" ? ` covering ${panel.lineages} lineages` : ""}
+            {lineageCount ? ` covering ${lineageCount} lineages` : ""}
+            {panel.scheme ? ` of the ${panel.scheme} scheme` : ""}
             {panel.digest ? <> (panel <code>{String(panel.digest).slice(0, 12)}</code>)</> : null}.
           </div>
           <div style={{ marginTop: "0.35em" }}>

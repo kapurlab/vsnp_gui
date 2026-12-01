@@ -132,11 +132,43 @@ listed one by one because a single genome-wide figure hides a lost segment.
 
 ### Endpoints
 
+- `GET /api/projects/{project}/rvfv` answers for any project, in the mode or
+  not: whether this one is in RVFV mode, what the library has built, and the
+  calls so far. The checkbox is drawn from it, so it cannot require the mode.
+- `POST /api/projects/{project}/rvfv` turns the mode on or off. It refuses to
+  convert a project that is in another mode, and writes nothing when the mode
+  asked for is the one the project already has. `POST .../fmdv` refuses the
+  same way, so neither mode can take over the other's project.
 - `POST /api/projects/{project}/rvfv/gn_type` recalls every sample in the
   background, which is what to run after the panel version changes.
 - `GET /api/projects/{project}/rvfv/panel` returns the panel version, the
   marker interval, what is built, and the run's calls and no-calls with the
   no-calls' reasons.
+
+### In the interface
+
+RVFV mode is a checkbox in Step 1's Reference pane, beside the FMDV one, and
+an option in the new-project reference list. Each checkbox is disabled while
+the other mode is on, which is the same rule the endpoints enforce.
+
+With the mode on, `frontend/src/RvfvPanel.jsx` sits under the checkbox. It
+names the reference every sample is mapped to, the marker interval, the panel's
+record and lineage counts and the first twelve characters of its digest, then
+what the run has called and what it has not, with each no-call's reason. Its
+one button types every sample again, for samples run before the panel existed
+or after its version changed.
+
+There is nothing else to configure, and that is the point of the mode: no
+scope, no per-sample chooser, no primer scheme. The settings that matter are
+the marker interval and the two thresholds, and all three belong to the panel
+rather than to a project, so they are shown rather than offered.
+
+The Results table swaps its FMDV columns for the lineage, the status, the
+identity to the nearest panel record, the bitscore margin over the next
+lineage, the called fraction of the marker, the informative sites covered and
+the called fraction of the whole three-segment genome. The margin is a column
+of its own because the benchmark below shows a thin call and a confident one
+are otherwise indistinguishable on screen.
 
 ## The benchmark
 
@@ -263,12 +295,32 @@ one of these, and RVFV lineages sit well above it on this marker.
 - No canonical-SNP caller. Published lineage-associated SNP profiles exist, but
   several alleles occur in more than one lineage, so a SNP caller would need
   its own validation.
-- No reproduction yet from reads: both benchmarks run on marker sequences, not
-  on a run through Step 1. Public Illumina reads with published lineage labels
-  exist for this, in a project of 67 paired amplicon and whole-genome runs whose
-  sample names all appear in a published M-segment lineage table. Their labels
-  are 64 lineage C, 2 E and 1 A, so they test the mapping, the segment
-  consensus and the marker slice, not performance across lineages.
+- No reproduction from reads of a sample that is RVFV: both benchmarks run on
+  marker sequences, not on a run through Step 1, and the checks below stop at
+  the mapping and at the caller. Public Illumina reads with published lineage
+  labels exist for this, in a project of 67 paired amplicon and whole-genome
+  runs whose sample names all appear in a published M-segment lineage table.
+  Their labels are 64 lineage C, 2 E and 1 A, so they test the mapping, the
+  segment consensus and the marker slice, not performance across lineages.
+
+### A sample that is not RVFV
+
+The rule that decides a lineage cannot be the only thing standing between a
+sample of something else and a confident label, because the leave-one-out run
+above shows a missing lineage drawing a neighbour at an ordinary identity and
+margin. What stops it is earlier: the reference.
+
+Mapped against the three-segment reference with minimap2's `map-ont` preset,
+none of 4,023 simulated FMDV amplicon reads aligned. With no coverage the
+segment consensus is entirely N, the marker's called fraction is zero, and the
+80 percent floor leaves the sample `untyped` without a search. The caller
+states that as its reason rather than returning an empty lineage.
+
+The floor was checked on a real marker as well. A panel record's own sequence
+is called at its published lineage, 100 percent identity and 49 bits ahead of
+the next lineage, with all 121 panel-variable sites covered. One quarter of the
+same sequence masked to N gives 75.1 percent called, under the floor, and the
+sample is `untyped` rather than called from the three quarters that remain.
 
 ## Tests
 

@@ -6708,6 +6708,12 @@ def fmdv_project_set(project: str, payload: FmdvModePayload):
         m = (payload.mode or "").strip().lower()
         if m not in ("", "fmdv"):
             raise HTTPException(status_code=400, detail="mode must be 'fmdv' or empty")
+        # Another mode's project is not silently converted, and is not turned
+        # off from here either: each mode's own endpoint owns its projects.
+        current_mode = _project_mode(project_dir)
+        if current_mode and current_mode != "fmdv":
+            raise HTTPException(status_code=400, detail=(
+                f"This project is in {current_mode} mode. Turn that off before changing FMDV mode."))
         updates["mode"] = m
         if m == "fmdv":
             updates["qc_thresholds"] = FMDV_QC_THRESHOLDS
@@ -15758,4 +15764,5 @@ app.include_router(rvfv_mode.make_router(
     start_job=job_manager.start_job,
     tool_env=_fmdv_tree_env,
     job_cwd=Path(__file__).resolve().parent.parent,
+    update_meta=update_project_meta,
 ))

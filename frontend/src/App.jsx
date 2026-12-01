@@ -23,6 +23,7 @@ import FmdvScopePicker from "./FmdvScopePicker.jsx";
 import FmdvVp1Panel from "./FmdvVp1Panel.jsx";
 import FmdvVp1Results from "./FmdvVp1Results.jsx";
 import FmdvRefFiles from "./FmdvRefFiles.jsx";
+import RvfvPanel from "./RvfvPanel.jsx";
 import OntRunImport from "./OntRunImport.jsx";
 import SeqImport from "./SeqImport.jsx";
 import { InputTabs, InputHelp, useInputTab } from "./InputsTabs.jsx";
@@ -859,6 +860,13 @@ export default function App() {
   const [fmdvLineages, setFmdvLineages] = useState(null);
   const [fmdvScope, setFmdvScope] = useState("FMDV");
   const fmdvOn = fmdvInfo?.mode === "fmdv";
+  // RVFV mode (project.json "mode": "rvfv"): one three-segment reference for
+  // the whole project, and the lineage read afterwards off the M segment's Gn
+  // marker. rvfvInfo comes from GET /api/projects/{p}/rvfv, which answers for
+  // any project so the control can be drawn before the mode exists. There is
+  // no scope picker and no per-sample chooser. See docs/RVFV_MODE.md.
+  const [rvfvInfo, setRvfvInfo] = useState(null);
+  const rvfvOn = rvfvInfo?.mode === "rvfv";
   // The Inputs panel shows one source at a time (InputsTabs.jsx).
   const [inputTab, setInputTab] = useInputTab(fmdvOn);
   const [newProjectName, setNewProjectName] = useState("");
@@ -3199,6 +3207,35 @@ export default function App() {
     return () => { cancelled = true; };
   }, [selectedProject]);
 
+  // RVFV mode state follows the selected project. The summary is asked for on
+  // every project, in or out of the mode, because the checkbox is drawn from
+  // it and because it carries what the library still has to build.
+  useEffect(() => {
+    let cancelled = false;
+    setRvfvInfo(null);
+    if (!selectedProject) return () => { cancelled = true; };
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/projects/${selectedProject}/rvfv`);
+        if (!res.ok || cancelled) return;
+        setRvfvInfo(await res.json());
+      } catch { /* an older backend without the mode: the checkbox stays off */ }
+    })();
+    return () => { cancelled = true; };
+  }, [selectedProject]);
+
+  async function setRvfvMode(on) {
+    if (!selectedProject) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/projects/${selectedProject}/rvfv`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: on ? "rvfv" : "" }),
+      });
+      if (!res.ok) { setStep1StatusError(`RVFV mode: ${(await res.text()).slice(0, 300)}`); return; }
+      setRvfvInfo(await res.json());
+    } catch (e) { setStep1StatusError(`RVFV mode: ${e.message || e}`); }
+  }
+
   async function setFmdvMode(on, scope) {
     if (!selectedProject) return;
     try {
@@ -3610,7 +3647,10 @@ export default function App() {
     // picked per sample at Step 1, and the Inputs panel offers the
     // Sequences tab from the start instead of after a tick further down.
     const fmdv = newProjectReference === "__fmdv__";
-    if (newProjectReference && !fmdv) body.reference = newProjectReference;
+    // RVFV mode is chosen the same way. Its reference is the library's one
+    // three-segment genome, so nothing is set here: Step 1 supplies it.
+    const rvfv = newProjectReference === "__rvfv__";
+    if (newProjectReference && !fmdv && !rvfv) body.reference = newProjectReference;
     const res = await fetch(`${API_BASE}/api/projects`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -3630,6 +3670,17 @@ export default function App() {
         if (!r2.ok) window.alert(`Project created, but FMDV mode could not be set: ${(await r2.text()).slice(0, 200)}`);
       } catch (e) {
         window.alert(`Project created, but FMDV mode could not be set: ${e.message || e}`);
+      }
+    }
+    if (rvfv) {
+      try {
+        const r2 = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(body.name)}/rvfv`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "rvfv" }),
+        });
+        if (!r2.ok) window.alert(`Project created, but RVFV mode could not be set: ${(await r2.text()).slice(0, 200)}`);
+      } catch (e) {
+        window.alert(`Project created, but RVFV mode could not be set: ${e.message || e}`);
       }
     }
     setNewProjectName("");
@@ -7313,6 +7364,7 @@ export default function App() {
               >
                 <option value="">-- reference (optional) --</option>
                 <option value="__fmdv__">FMDV mode (reference chosen per sample)</option>
+                <option value="__rvfv__">RVFV mode (one three-segment reference)</option>
                 <ReferenceOptions references={references} />
               </select>
               <button onClick={createProject}>Create</button>
@@ -8812,11 +8864,24 @@ export default function App() {
                 <input
                   type="checkbox"
                   checked={fmdvOn}
-                  disabled={!selectedProject || step1JobStatus === "running"}
+                  disabled={!selectedProject || rvfvOn || step1JobStatus === "running"}
                   onChange={(e) => setFmdvMode(e.target.checked, e.target.checked ? fmdvScope : undefined)}
                 />
                 FMDV mode: choose the lineage reference per sample
               </label>
+              <label className="checkbox" style={{ marginBottom: "0.4em" }} title="RVFV is one species, so every sample is mapped to one three-segment reference and the lineage is read afterwards from the M segment's Gn marker. No per-sample chooser. See docs/RVFV_MODE.md.">
+                <input
+                  type="checkbox"
+                  data-testid="rvfv-mode-toggle"
+                  checked={rvfvOn}
+                  disabled={!selectedProject || fmdvOn || step1JobStatus === "running"}
+                  onChange={(e) => setRvfvMode(e.target.checked)}
+                />
+                RVFV mode: one reference, lineage from the Gn marker
+              </label>
+              {rvfvOn ? <RvfvPanel info={rvfvInfo} project={selectedProject} apiBase={API_BASE}
+                                   busy={step1JobStatus === "running"}
+                                   onInfo={setRvfvInfo} onError={setStep1StatusError} /> : null}
               {fmdvOn ? (
                 <>
                   <FmdvScopePicker
@@ -9427,6 +9492,27 @@ export default function App() {
                             {fmdvLongRead ? <QcSortTh {...qcSortProps} sortKey="fmdv_thin_calls" title="Long reads only: calls raised to the N floor by the long-read model; the consensus masks these sites.">Thin calls</QcSortTh> : null}
                             <QcSortTh {...qcSortProps} sortKey="Groups" title="Defining-SNP groups, once a topotype database exists for the reference.">Groups</QcSortTh>
                           </>
+                        ) : rvfvOn ? (
+                          <>
+                            {/* RVFV mode: the lineage and what it rests on.
+                                Every sample is on the same reference, so there
+                                is no chooser column; what varies is how much of
+                                the Gn marker was called and how far the call sat
+                                ahead of the next lineage. The per-segment called
+                                figures are listed one by one because a single
+                                genome-wide number hides a lost segment. */}
+                            <QcSortTh {...qcSortProps} sortKey="rvfv_lineage" title="The M/Gn lineage of the Grobbelaar A to O scheme, or blank when the sample is unresolved or untyped.">Lineage</QcSortTh>
+                            <QcSortTh {...qcSortProps} sortKey="rvfv_status" title="typed, unresolved or untyped. The reason is in the cell's tooltip.">Status</QcSortTh>
+                            <QcSortTh {...qcSortProps} sortKey="rvfv_identity" title="Identity of the sample's Gn slice to the nearest panel record. The call needs 90% or more.">Identity</QcSortTh>
+                            <QcSortTh {...qcSortProps} sortKey="rvfv_margin" title="Bitscore margin between the best hit and the best hit of the next lineage. A small margin is a thin call: the benchmark showed a lineage missing from the panel can draw a neighbour at an ordinary margin.">Margin</QcSortTh>
+                            <QcSortTh {...qcSortProps} sortKey="rvfv_gn_called" title="Percent of the 490 nt Gn marker with a called base. Under 80% the sample is untyped and nothing is searched.">Gn called %</QcSortTh>
+                            <QcSortTh {...qcSortProps} sortKey="rvfv_informative_sites" title="Panel-variable sites the sample's slice actually covers, out of those that vary across the panel.">Informative sites</QcSortTh>
+                            <QcSortTh {...qcSortProps} sortKey="rvfv_segments_called" title="Percent of the three-segment reference with a called base. Per-segment figures are in the tooltip.">Genome called %</QcSortTh>
+                            <QcSortTh {...qcSortProps} sortKey="Average Depth" title="Mean read depth over the three-segment reference.">Avg Depth</QcSortTh>
+                            <QcSortTh {...qcSortProps} sortKey="mapping" title="Reads mapped to the reference. Host and other reads make up the rest.">Mapping %</QcSortTh>
+                            <QcSortTh {...qcSortProps} sortKey="Quality SNPs" title="vsnp3's quality SNP calls against the coordinate reference.">SNPs vs reference</QcSortTh>
+                            <QcSortTh {...qcSortProps} sortKey="Ambiguous SNPs" title="Sites where the reads disagree with each other (vsnp3 AC=1).">Mixed sites</QcSortTh>
+                          </>
                         ) : (
                           <>
                             <QcSortTh {...qcSortProps} sortKey="Groups">Groups</QcSortTh>
@@ -9607,6 +9693,35 @@ export default function App() {
                                     </td>
                                   ) : null}
                                   <td title={row.Groups ? String(row.Groups) : undefined}>{row.Groups || "-"}</td>
+                                </>
+                              ) : rvfvOn ? (
+                                <>
+                                  <td title={row.rvfv_scheme ? `Scheme: ${row.rvfv_scheme}. Panel ${String(row.rvfv_panel_digest || "").slice(0, 12) || "unknown"}.` : "No lineage yet."}>
+                                    {row.rvfv_lineage || "-"}
+                                  </td>
+                                  <td title={row.rvfv_reason || (row.rvfv_status === "typed" ? "Called against the panel." : "Step 1 types each sample as its consensus is written.")}>
+                                    {row.rvfv_status || "-"}
+                                    {row.rvfv_tied_lineages ? ` (${row.rvfv_tied_lineages})` : ""}
+                                  </td>
+                                  <td title={row.rvfv_nearest ? `Nearest panel record: ${row.rvfv_nearest}.` : "Identity to the nearest panel record."}>
+                                    {typeof row.rvfv_identity === "number" ? `${row.rvfv_identity.toFixed(1)}%` : "-"}
+                                  </td>
+                                  <td title={row.rvfv_runner_up ? `Next lineage: ${row.rvfv_runner_up}. A small margin is a thin call.` : "Bitscore margin over the next lineage."}>
+                                    {typeof row.rvfv_margin === "number" ? row.rvfv_margin.toFixed(1) : "-"}
+                                  </td>
+                                  <td title="Percent of the Gn marker with a called base. Under 80% nothing is searched.">
+                                    {typeof row.rvfv_gn_called === "number" ? `${row.rvfv_gn_called.toFixed(1)}%` : "-"}
+                                  </td>
+                                  <td title={typeof row.rvfv_panel_sites === "number" ? `Of ${row.rvfv_panel_sites} sites that vary across the panel.` : "Panel-variable sites this slice covers."}>
+                                    {typeof row.rvfv_informative_sites === "number" ? row.rvfv_informative_sites : "-"}
+                                  </td>
+                                  <td title={row.rvfv_segment_calls || "Percent of the three-segment reference with a called base."}>
+                                    {typeof row.rvfv_segments_called === "number" ? `${row.rvfv_segments_called.toFixed(1)}%` : "-"}
+                                  </td>
+                                  <td>{row["Average Depth"] || "-"}</td>
+                                  <td>{fmtPercent1(qcMappingRate(row))}</td>
+                                  <td title="Quality SNP calls against the coordinate reference.">{row["Quality SNPs"] || "-"}</td>
+                                  <td title="vsnp3's AC=1 calls: sites where the reads disagree.">{row["Ambiguous SNPs"] ?? "-"}</td>
                                 </>
                               ) : (
                                 <>

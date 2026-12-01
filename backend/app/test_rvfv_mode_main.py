@@ -171,22 +171,31 @@ def test_the_run_is_counted_with_its_no_calls():
 
 
 def _router(mode: str, lib: Path):
+    """The endpoints, keyed by their function name rather than by the last
+    segment of their path: the mode's GET and POST share one path."""
     started = {}
+    state = {"mode": mode, "writes": 0}
 
     def start_job(name, command, cwd):
         started.update({"name": name, "command": command, "cwd": cwd})
         return "job-1"
 
+    def update_meta(project_dir, updates):
+        state["writes"] += 1
+        state.update(updates)
+        return dict(state)
+
     router = rvfv_mode.make_router(
         load_config=lambda: {"rvfv_reflib": str(lib)},
         project_dir_for=lambda cfg, project: lib.parent / project,
-        project_mode=lambda project_dir: mode,
+        project_mode=lambda project_dir: state["mode"],
         lib_for=lambda cfg: lib,
         start_job=start_job,
         tool_env=lambda: {"env_bin": "", "ready": False},
-        job_cwd=Path("/tmp"))
-    by_path = {r.path.rsplit("/", 1)[-1]: r.endpoint for r in router.routes}
-    return by_path, started
+        job_cwd=Path("/tmp"),
+        update_meta=update_meta)
+    by_name = {r.endpoint.__name__: r.endpoint for r in router.routes}
+    return by_name, started, state
 
 
 def test_the_endpoints():
@@ -197,26 +206,26 @@ def test_the_endpoints():
         project = lib.parent / "RVFV_demo"
         (project / "step1").mkdir(parents=True)
 
-        routes, _ = _router("fmdv", lib)
-        for name in ("gn_type", "panel"):
+        routes, _, _ = _router("fmdv", lib)
+        for name in ("rvfv_gn_type", "rvfv_panel"):
             try:
-                routes[name]("RVFV_demo", rvfv_mode.GnTypeRequest()) if name == "gn_type" \
+                routes[name]("RVFV_demo", rvfv_mode.GnTypeRequest()) if name == "rvfv_gn_type" \
                     else routes[name]("RVFV_demo")
                 FAILS.append(f"{name} on an FMDV project\n    got:  no refusal\n    want: a 400")
             except HTTPException as exc:
                 check((exc.status_code, exc.detail), (400, "Not an RVFV project"),
                       f"{name} refuses a project that is not in RVFV mode")
 
-        routes, started = _router("rvfv", lib)
+        routes, started, _ = _router("rvfv", lib)
         try:
-            routes["gn_type"]("RVFV_demo", rvfv_mode.GnTypeRequest())
+            routes["rvfv_gn_type"]("RVFV_demo", rvfv_mode.GnTypeRequest())
             FAILS.append("gn_type without a panel\n    got:  no refusal\n    want: a 400")
         except HTTPException as exc:
             check(exc.status_code, 400, "typing refuses to start when no panel is built")
             check("rvfv_reflib.py panel" in exc.detail, True, "and says which command builds one")
 
         (lib / "panels" / "gn.fasta").write_text(">A_NC_014396\nACGT\n")
-        got = routes["gn_type"]("RVFV_demo", rvfv_mode.GnTypeRequest(force=True, min_called=70.0))
+        got = routes["rvfv_gn_type"]("RVFV_demo", rvfv_mode.GnTypeRequest(force=True, min_called=70.0))
         check(got["job_id"], "job-1", "with a panel the job starts")
         check(started["name"], "rvfv_gn_type:RVFV_demo", "named after the project")
         check("rvfv_gn_type.py" in started["command"], True, "running the caller")
@@ -225,10 +234,54 @@ def test_the_endpoints():
         check("--min-identity" in started["command"], False, "and only the thresholds that were set")
 
         (lib / "panels" / "gn.json").write_text(json.dumps({"records": 51, "digest": "abc"}))
-        summary = routes["panel"]("RVFV_demo")
+        summary = routes["rvfv_panel"]("RVFV_demo")
         check(summary["reference"], "RVFV_A_ZH-548", "the panel endpoint names the reference")
         check(summary["panel"]["records"], 51, "the panel version")
         check(summary["calls"]["samples"], 0, "and what the run has called so far")
+
+
+def test_the_mode_is_turned_on_and_off():
+    """The control the interface draws: a summary that answers for any project,
+    and a setter that will not convert another mode's project behind its back."""
+    with tempfile.TemporaryDirectory() as td:
+        lib = Path(td) / "lib"
+        (lib / "panels").mkdir(parents=True)
+        (lib / "marker.json").write_text(json.dumps(MARKER))
+        project = lib.parent / "RVFV_demo"
+        (project / "step1").mkdir(parents=True)
+
+        # Unlike the typing endpoints, the summary answers for a project that
+        # is not in the mode: the checkbox is drawn from it.
+        routes, _, state = _router("", lib)
+        summary = routes["rvfv_get"]("RVFV_demo")
+        check(summary["mode"], "", "a plain project reports no mode rather than refusing")
+        check(summary["built"]["panel"], False, "and says the panel is not built")
+        check(summary["calls"], {}, "with no calls to report")
+
+        summary = routes["rvfv_set"]("RVFV_demo", rvfv_mode.RvfvModePayload(mode="rvfv"))
+        check(summary["mode"], "rvfv", "turning the mode on reports it on")
+        check(state["writes"], 1, "and writes the project once")
+
+        routes["rvfv_set"]("RVFV_demo", rvfv_mode.RvfvModePayload(mode="rvfv"))
+        check(state["writes"], 1, "asking for the mode it already has writes nothing")
+
+        summary = routes["rvfv_set"]("RVFV_demo", rvfv_mode.RvfvModePayload(mode=""))
+        check(summary["mode"], "", "and it can be turned off again")
+
+        try:
+            routes["rvfv_set"]("RVFV_demo", rvfv_mode.RvfvModePayload(mode="fmdv"))
+            FAILS.append("setting another mode\n    got:  accepted\n    want: a 400")
+        except HTTPException as exc:
+            check(exc.status_code, 400, "only its own mode can be set from here")
+
+        routes, _, state = _router("fmdv", lib)
+        try:
+            routes["rvfv_set"]("RVFV_demo", rvfv_mode.RvfvModePayload(mode="rvfv"))
+            FAILS.append("converting an FMDV project\n    got:  converted\n    want: a 400")
+        except HTTPException as exc:
+            check((exc.status_code, "fmdv mode" in exc.detail), (400, True),
+                  "an FMDV project is not converted silently, and the message names the mode")
+        check(state["writes"], 0, "nothing was written")
 
 
 def test_the_consensus_readers_keep_one_segment():

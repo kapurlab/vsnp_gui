@@ -166,28 +166,77 @@ def project_lineages(step1_dir: Path) -> Dict[str, Any]:
             "call_rate": round(sum(called.values()) / total, 3) if total else None}
 
 
+def mode_summary(project_dir: Path, lib: Path, mode: str) -> Dict[str, Any]:
+    """What the interface needs to draw the mode, for ANY project: whether this
+    one is in RVFV mode, what the library has built, and the run's calls so far.
+
+    Unlike the typing endpoints this answers for a project that is not in RVFV
+    mode, because the control that turns the mode on has to be drawn before the
+    mode exists."""
+    out = panel_summary(lib)
+    out["mode"] = MODE if mode == MODE else ""
+    out["reference"] = REFERENCE
+    out["calls"] = project_lineages(Path(project_dir) / "step1") if mode == MODE else {}
+    return out
+
+
 class GnTypeRequest(BaseModel):
     force: bool = True               # recall samples that already have a result
     min_called: Optional[float] = None
     min_identity: Optional[float] = None
 
 
+class RvfvModePayload(BaseModel):
+    mode: Optional[str] = None       # "rvfv" to turn the mode on, "" to turn it off
+
+
 def make_router(load_config: Callable[[], Dict], project_dir_for: Callable[[Dict, str], Path],
                 project_mode: Callable[[Path], str], lib_for: Callable[[Dict], Path],
                 start_job: Callable[..., str], tool_env: Callable[[], Dict],
-                job_cwd: Path) -> APIRouter:
+                job_cwd: Path, update_meta: Callable[[Path, Dict], Dict]) -> APIRouter:
     """The RVFV endpoints, with main.py's own helpers passed in rather than
     imported, so this module does not import main and main needs one line."""
     router = APIRouter()
 
-    def _rvfv_project(project: str) -> Tuple[Dict, Path]:
+    def _project(project: str) -> Tuple[Dict, Path]:
         cfg = load_config()
         project_dir = project_dir_for(cfg, project)
         if not project_dir.exists():
             raise HTTPException(status_code=404, detail="Project not found")
+        return cfg, project_dir
+
+    def _rvfv_project(project: str) -> Tuple[Dict, Path]:
+        cfg, project_dir = _project(project)
         if project_mode(project_dir) != MODE:
             raise HTTPException(status_code=400, detail="Not an RVFV project")
         return cfg, project_dir
+
+    @router.get("/api/projects/{project}/rvfv")
+    def rvfv_get(project: str):
+        """Whether this project is in RVFV mode, what the library has built and
+        what has been called. Answers for any project, since the control that
+        turns the mode on is drawn from it."""
+        cfg, project_dir = _project(project)
+        return mode_summary(project_dir, lib_for(cfg), project_mode(project_dir))
+
+    @router.post("/api/projects/{project}/rvfv")
+    def rvfv_set(project: str, payload: RvfvModePayload):
+        """Turn RVFV mode on or off for a project. Turning it on does not build
+        the library; the summary says what is missing."""
+        cfg, project_dir = _project(project)
+        if payload.mode is not None:
+            m = (payload.mode or "").strip().lower()
+            if m not in ("", MODE):
+                raise HTTPException(status_code=400, detail=f"mode must be '{MODE}' or empty")
+            current = project_mode(project_dir)
+            if m == MODE and current and current != MODE:
+                raise HTTPException(status_code=400, detail=(
+                    f"This project is in {current} mode. Turn that off before turning RVFV mode on."))
+            # Only write when something changes, so a project's file is not
+            # touched by the interface merely asking.
+            if m != current:
+                update_meta(project_dir, {"mode": m})
+        return mode_summary(project_dir, lib_for(cfg), project_mode(project_dir))
 
     @router.post("/api/projects/{project}/rvfv/gn_type")
     def rvfv_gn_type(project: str, payload: GnTypeRequest):

@@ -107,8 +107,18 @@ def _looks_like_vsnp3(prefix: Path) -> bool:
     run silently falls through to some other vsnp3 on PATH — so an analysis
     succeeds against an install the user never chose. Requiring the executable
     keeps both camps pointed at one install.
+
+    The script alone is not enough to run it. vsnp3's entry points carry a
+    ``#!/usr/bin/env python`` shebang, so a prefix holding the scripts but no
+    interpreter of its own runs only if some unrelated ``python`` happens to be
+    on PATH, and dies with exit 127 when none is. That prefix used to win here
+    and take every later step with it: Step 1 failed on all 67 samples of a run
+    before a single one started, with nothing in the job log but
+    ``env: 'python': No such file or directory``. Ask for the interpreter too.
     """
-    return (prefix / "bin" / "vsnp3_step2.py").is_file()
+    if not (prefix / "bin" / "vsnp3_step2.py").is_file():
+        return False
+    return any((prefix / "bin" / name).exists() for name in ("python", "python3"))
 
 
 def _resolve_vsnp3_path() -> Path:

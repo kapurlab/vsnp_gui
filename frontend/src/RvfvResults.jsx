@@ -90,7 +90,7 @@ export default function RvfvResults({ apiBase, project, refreshKey, busy = false
     <p className="muted">{data ? `${data.samples.length} sample folders; missing results remain in the total.` : "Loading saved results…"} L/M/S below refer to full-segment assignments, separate from M/Gn. Confidence labels are shown as saved, not calculated here.</p>
     <label>Find sample <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Sample name" /></label>
     <div style={{ overflowX: "auto", maxHeight: 520, marginTop: 12 }}>
-      <table style={{ width: "100%", fontSize: "0.9em" }}><thead><tr>{["Sample / report", "Saved M/Gn", "L assignment", "M assignment", "S assignment", "Concordance"].map(h => <th key={h}>{h}</th>)}</tr></thead>
+      <table style={{ width: "100%", minWidth: 1060, tableLayout: "fixed", fontSize: "0.9em" }}><colgroup>{[240, 130, 160, 160, 160, 210].map((width, i) => <col key={i} style={{ width }} />)}</colgroup><thead><tr>{["Sample / report", "Saved M/Gn", "L assignment", "M assignment", "S assignment", "Concordance"].map(h => <th key={h}>{h}</th>)}</tr></thead>
       <tbody>{rows.map(row => {
         const records = row.segment_typing.records;
         const gn = row.gn || {};

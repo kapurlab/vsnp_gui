@@ -18,6 +18,7 @@ mode's worth of code: the Step 1 plan, the Results columns, and a router.
 from __future__ import annotations
 
 import json
+import html
 import importlib.util
 import shlex
 import shutil
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 MODE = "rvfv"
@@ -323,6 +324,33 @@ def make_router(load_config: Callable[[], Dict], project_dir_for: Callable[[Dict
                 "reports": {ext: (project_dir / f"{project_dir.name}_RVFV_run_report.{ext}").is_file()
                             for ext in ("html", "pdf")},
                 "report_status": report_state.read_json(project_dir / "rvfv_run_report_status.json")}
+
+    @router.get("/api/projects/{project}/rvfv/trees", response_class=HTMLResponse)
+    def rvfv_saved_trees(project: str):
+        """Render existing trees only; never launches inference or typing."""
+        _, project_dir = _rvfv_project(project)
+        name = "rvfv_saved_tree_display"
+        if name not in sys.modules:
+            spec = importlib.util.spec_from_file_location(name, BIN_DIR / "rvfv_report_trees.py")
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[name] = module
+            spec.loader.exec_module(module)
+        trees = sys.modules[name]
+        step1 = project_dir / "step1"
+        samples = [p.name for p in step1.iterdir() if p.is_dir()
+                   and not p.name.startswith((".", "_"))
+                   and p.resolve().is_relative_to(project_dir.resolve())] if step1.is_dir() else []
+        support = []
+        for run, tree, root, matched, meta in trees.available(project_dir, samples):
+            labels = [node.name for node in trees.walk(root) if node.kids and node.name]
+            support.append("<details><summary>" + html.escape(str(tree.relative_to(project_dir)))
+                           + " — all saved internal-node labels</summary><p>Method: "
+                           + html.escape(str(meta.get("support_method") or "Not recorded; labels are not assumed to be support"))
+                           + "</p><p>" + html.escape(", ".join(labels) or "No internal-node labels recorded") + "</p></details>")
+        body = "<!doctype html><html><head><meta charset='utf-8'><title>Saved RVFV trees</title><style>body{font:15px system-ui;margin:20px;color:#17242c;background:white}svg{max-width:100%;height:auto}.source{overflow-wrap:anywhere}details{margin:16px 0}</style></head><body>"
+        body += "<h1>Saved phylogenetic context · Experimental</h1><p>Not clinically validated. Existing topology, labels and metadata only; no analysis is run. A missing marker tree or missing panel context is not replaced by a whole-genome tree. Branch support does not measure assignment confidence.</p>"
+        body += trees.figures(project_dir, samples) + "<h2>Recorded node labels</h2>" + "".join(support) + "</body></html>"
+        return HTMLResponse(body, headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox allow-same-origin", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
     @router.post("/api/projects/{project}/rvfv/reports")
     def rvfv_reports_generate(project: str):

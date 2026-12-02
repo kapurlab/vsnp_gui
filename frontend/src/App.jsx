@@ -1090,8 +1090,8 @@ export default function App() {
   // In FMDV mode Step 2 leads with VP1 (typing and tree); the whole-genome
   // comparison is the second tab. Leaving FMDV mode drops back to Build.
   useEffect(() => {
-    setStep2Mode((m) => (fmdvOn ? (m === "build" ? "vp1" : m) : (m === "vp1" ? "build" : m)));
-  }, [fmdvOn]);
+    setStep2Mode(rvfvOn ? "rvfv" : fmdvOn ? "vp1" : "build");
+  }, [selectedProject, fmdvOn, rvfvOn]);
   // Build tab, box 1: include this project's own Step 1 samples. On by default —
   // this is what nearly every comparison is built on. Unticking it compares the
   // ticked reference databases alone.
@@ -9433,7 +9433,7 @@ export default function App() {
                 </div>
                 {qcError ? <div className="note error">{qcError}</div> : null}
                 <QcCriteriaWidget />
-                {rvfvOn && selectedProject ? <RvfvResults apiBase={API_BASE} project={selectedProject} refreshKey={qcRows} busy={step1JobStatus === "running" || step2JobStatus === "running"} /> : null}
+                {rvfvOn ? <p className="note">Per-sample results are below. Run-wide typing, segment concordance, saved trees and reports are in Step 2 → Typing &amp; phylogenetic context.</p> : null}
                 {fmdvOn && selectedProject ? (() => {
                   // The run report for the outbreak team sits at the project root:
                   // every sample's call on one page, with the serotype trees.
@@ -10410,10 +10410,13 @@ export default function App() {
             <h2>Step 2</h2>
             <div className="block">
               <p className="muted" style={{marginTop:0, marginBottom:"0.5em", fontSize:"0.85em"}}>
-                Step 2 compares a set of VCFs to build the SNP matrix and tree. Tick the sources that go
-                into the comparison, build the set, then Run.
+                {rvfvOn ? "Review saved typing, segment concordance and phylogenetic context across this run. Whole-genome comparison is a separate view." : "Step 2 compares a set of VCFs to build the SNP matrix and tree. Tick the sources that go into the comparison, build the set, then Run."}
               </p>
-              <div className="mode-toggle">
+              {rvfvOn && <div className="mode-toggle" role="tablist" aria-label="RVFV Step 2 view">
+                <button role="tab" aria-selected={step2Mode === "rvfv"} className={step2Mode === "rvfv" ? "active" : ""} onClick={() => setStep2Mode("rvfv")}>Typing &amp; phylogenetic context</button>
+                <button role="tab" aria-selected={step2Mode !== "rvfv"} className={step2Mode !== "rvfv" ? "active" : ""} onClick={() => setStep2Mode("build")}>Whole-genome comparison</button>
+              </div>}
+              <div className="mode-toggle" style={rvfvOn && step2Mode === "rvfv" ? { display: "none" } : undefined}>
                 {fmdvOn ? (
                   <button
                     className={step2Mode === "vp1" ? "active" : ""}
@@ -10437,7 +10440,7 @@ export default function App() {
                 </button>
               </div>
               <p className="muted" style={{marginTop:"0.5em", marginBottom:0, fontSize:"0.8em"}}>
-                {step2Mode === "vp1"
+                {step2Mode === "rvfv" ? "Experimental · saved results only. No assignment or tree inference is performed in this view." : step2Mode === "vp1"
                   // Said in terms of the question, not the method. The old
                   // line ("Each sample's VP1 consensus typed against the
                   // GenBank VP1 sets, and a VP1 tree per serotype with the
@@ -10451,7 +10454,9 @@ export default function App() {
               </p>
             </div>
 
-            {step2Mode === "vp1" ? (
+            {rvfvOn && step2Mode === "rvfv" ? (
+              <div className="note">The results pane shows lineage counts, unresolved calls, L/M/S concordance and existing trees. Sample and run reports use the same saved evidence. No project reference is needed to view these results.</div>
+            ) : step2Mode === "vp1" ? (
               <FmdvVp1Panel
                 apiBase={API_BASE}
                 project={selectedProject}
@@ -11104,7 +11109,7 @@ export default function App() {
               </div>
             )}
 
-            {step2Mode !== "vp1" ? (<>
+            {step2Mode !== "vp1" && step2Mode !== "rvfv" ? (<>
             <div className="block">
                 {importCollisions && importCollisions.samples.length > 0 ? (
                   // Two very different pieces of news share this shape. "A database's
@@ -12293,6 +12298,10 @@ export default function App() {
                 {paneExpand("step2-results", "Step 2 Results")}
               </div>
             </div>
+            {rvfvOn && <div className="mode-toggle" role="tablist" aria-label="RVFV results view">
+              <button role="tab" aria-selected={step2Mode === "rvfv"} className={step2Mode === "rvfv" ? "active" : ""} onClick={() => setStep2Mode("rvfv")}>Typing &amp; phylogenetic context</button>
+              <button role="tab" aria-selected={step2Mode !== "rvfv"} className={step2Mode !== "rvfv" ? "active" : ""} onClick={() => setStep2Mode("build")}>Whole-genome comparison</button>
+            </div>}
             {fmdvOn ? (
               <div className="mode-toggle" style={{ marginBottom: "0.6em" }}>
                 <button className={step2Mode === "vp1" ? "active" : ""} onClick={() => setStep2Mode("vp1")}
@@ -12301,7 +12310,9 @@ export default function App() {
                   title="The whole-genome SNP comparisons on one lineage reference.">Genome SNPs</button>
               </div>
             ) : null}
-            {fmdvOn && step2Mode === "vp1" ? (
+            {rvfvOn && step2Mode === "rvfv" ? (
+              <RvfvResults apiBase={API_BASE} project={selectedProject} refreshKey={`${selectedProject}:${step2OutputsFor}:${step2Runs.length}:${qcRows.length}`} busy={step1JobStatus === "running" || step2JobStatus === "running"} />
+            ) : fmdvOn && step2Mode === "vp1" ? (
               <FmdvVp1Results
                 apiBase={API_BASE}
                 project={selectedProject}

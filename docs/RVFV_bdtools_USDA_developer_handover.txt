@@ -1,0 +1,241 @@
+RVFV in bdtools
+Context, principles and workflow handover
+
+Prepared for review by Vivek Kapur, Tod and the USDA vSNP3 development team
+
+2 December 2026 | Discussion draft | Experimental software and results | Not clinically validated
+
+Purpose of this handover
+
+This document explains why we explored an RVFV mode within bdtools, what we borrowed from the existing FMDV workflow, what was built, what evidence informed the design, and where the prototype stops. It is intended to support a joint architecture and scientific-review discussion, not to present the prototype as a validated diagnostic product.
+
+The goal was to make existing per-sample genomic results usable in a coherent laboratory workflow: preserve provenance, make uncertainty visible, produce sample and run reports, and let a reviewer move from a sample-level result to the context of a run. vSNP3 supplies the existing analysis foundation; bdtools adds project management, mode-specific presentation, orchestration and reporting.
+
+The central design proposition
+
+Separate recovery from interpretation, and separate per-sample work from comparison across samples. A sequence may be recovered without having a supported lineage assignment; a lineage label may exist without an accompanying comparison tree. The interface should expose those distinctions instead of collapsing them into one “complete” indicator.
+
+What exists | What is not yet established
+An experimental RVFV project mode, saved-result reporting and a dedicated Step 2 review surface. | A validated, automatically integrated L/M/S assignment and phylogenetic workflow.
+Public-record linkage, saved segment trees and an offline experimental benchmark. | Equivalence between benchmark performance and future clinical or field-sample performance.
+A real MinION sample illustrating import, screening, recovery and reporting behavior. | A confirmed clinical diagnosis, source attribution or reassortment interpretation.
+
+Requested review from the USDA team
+
+We would value feedback on the proper boundary between vSNP3 and bdtools, the consistency of the result model, the placement of sample versus run functions, and the evidence needed before adopting additional organism-specific analysis components. The immediate engineering priority is honest, reproducible presentation of what has and has not been done.
+
+This document is a handover draft for the user to review and share. No email, repository push, merge or external distribution was performed as part of its preparation.
+
+
+======================================================================
+
+1. Context: why extend the FMDV pattern?
+
+The user already had an FMDV platform combining an established whole-genome mapping panel with a large VP1 sequence collection. That experience motivated the RVFV work: the mapping reference answers a different question from the gene-level typing and contextual comparison, and the GUI should not make a coordinate reference look like a definitive lineage call.
+
+FMDV also supplied the user-experience model. Its Step 1 performs sample-level work and produces a sample report. Step 2 leads with the biologically relevant typing/context view; whole-genome comparison is a separate view for an appropriately selected set. The supplied FMDV sample and run PDFs established the expected report format and level of explanation.
+
+Design question | FMDV pattern described in this project | RVFV adaptation explored
+Reference mapping | An established mapping panel supports per-sample reference selection. | A three-segment coordinate reference supplies a consistent recovery frame.
+Typing evidence | VP1 evidence and a larger sequence context are distinct from whole-genome mapping. | The existing routine marker call is M/Gn; separate L/M/S evidence must remain distinguishable.
+Run review | Typing table and contextual tree precede the genome comparison view. | A saved-results typing/context tab now precedes the whole-genome comparison view.
+Reporting | Sample and project/run reports are complementary. | Both report types were added, including saved trees and explicit missing evidence.
+
+What carries over, and what does not
+
+The reusable elements are the workflow structure, reporting conventions, provenance and uncertainty handling. The scientific meaning of a gene, segment, lineage or tree is mode-specific. Copying the FMDV interface does not transfer its validation status, reference-panel adequacy or biological interpretation to RVFV.
+
+The original request was ultimately narrowed to integrating the existing RVFV work into bdtools on a separate branch, with experimental status retained. Later questions exposed a gap: imported full-segment benchmark results made the display look more complete than the routine sample-analysis integration actually was.
+
+Why this matters to users
+
+A laboratory reviewer needs to know whether the sample was processed, whether useful sequence was recovered, which evidence supports a call, and what was not assessed. An epidemiologist needs comparable sample identifiers, documented reference context and defensible uncertainty. Neither should have to infer those facts from filenames or assume that a nearest match establishes origin or transmission.
+
+
+======================================================================
+
+2. Principles that guide the design
+
+Principle | Practical consequence
+Recovery is not assignment | Display coverage/completeness separately from typing status and confidence. A missing assignment is not a missing segment.
+Assignment is not phylogenetic support | Keep marker-call evidence, full-segment results and recorded branch support in separate fields and explanations.
+Originals and provenance are retained | Keep original input, transformed/staged copies, data-source labels, reference/panel versions, software identity and result timestamps distinguishable.
+Public records are not recovered sample data | Downloaded L/S context must never be presented as sequence recovered from an M-only sample.
+Missing evidence is a first-class result | Distinguish not run, unavailable capability, failed processing, insufficient data, unresolved outcome and accepted saved assignment.
+Comparison requires compatible evidence | Describe the scope and membership of a comparison. Do not silently combine unlike references or analytical scopes.
+Rendering does not change science | A report refresh or tree display must not silently launch a caller, infer a new tree or modify a saved assignment.
+Discordance is a review flag | Separate missing segments from conflicting accepted calls. Do not label disagreement alone as confirmed reassortment.
+Experimental status travels with the result | The GUI, HTML/PDF reports and exported summaries must retain the same limitations and provenance.
+
+Two different meanings of “two-stage”
+
+Analytically, the intended distinction is mapping/recovery followed by lineage interpretation. In the GUI, Step 1 is the home of per-sample work, including a saved call and sample report when available. Step 2 is the home of questions about the set: lineage totals, uncalled samples, context, comparisons and the run report. Analytical stage 2 does not necessarily mean GUI Step 2.
+
+The result should explain itself
+
+Each displayed outcome should identify its sample, evidence scope, status, reason, source and version. Confidence labels should retain their original meaning; they must not be converted into probabilities without justification. A report should make clear whether it describes a real sequencing sample, an imported public sequence, a simulated-read input or a public-record benchmark.
+
+
+======================================================================
+
+3. Workflows: current behavior and intended separation
+
+Workflow layer | Current behavior / boundary
+Input and project | FASTQ inputs and MinKNOW run folders have different import paths. Public FASTA/GenBank records follow a separate sequence-import path. Project metadata records the applicable mode.
+Optional broad screening | The suite already offers Kraken classification and target-read extraction. bc05's host-subtraction and broad screen were executed separately and imported into the project results.
+GUI Step 1: sample | The existing RVFV mode supports reference-based recovery, per-segment saved consensus evidence, the routine M/Gn marker result and a sample report. Automatic separate L/M/S assignment is not integrated.
+GUI Step 2: typing/context | Now the default RVFV tab: saved marker totals, sample-level assignment evidence, segment concordance, report links, and existing tree figures with recorded metadata/support.
+GUI Step 2: whole-genome comparison | A separate tab retains the existing comparison controls and reference requirements. The presentation change did not alter its inference machinery.
+Reporting | Sample and run reports read saved evidence. Missing results stay visible and remain in run denominators. Report generation is separate from analysis.
+
+High-level flow
+
+Input with provenance -> per-sample processing and saved evidence -> sample report -> run-wide review of saved evidence and compatible comparisons -> run report. Broad classification can provide a separate inventory of the sample; it is not interchangeable with mapping to a selected reference.
+
+Questions answered by each level
+
+Step 1: What happened to this sample? What was recovered? Which saved result exists, and why is another missing? Step 2: What happened across this run? How many samples have each recorded outcome? Which require review? What context is present in the saved tree? Which comparisons are available?
+
+What the new surface does not do
+
+It does not automatically construct a marker tree, estimate support, create a full-segment lineage assignment or diagnose reassortment. A full-segment tree is not relabeled as a marker tree. The presence of public benchmark results in the table must not be mistaken for routine analysis integration.
+
+The proposed choice between original and host-unmapped reads, and explicit classification/keep/exclude options in one integrated launch surface, remains a general orchestration proposal. It was discussed but not implemented in this branch work.
+
+
+======================================================================
+
+4. Public-record work: what it taught us
+
+The initial exercise extracted M accessions and published lineage labels from the supplied supplementary material, retrieved sequences and compared the user's typing with the paper. Subsequent work independently retrieved L and S records and linked them to M anchors using recorded isolate/strain evidence. Ambiguous and unmatched records were retained as such.
+
+Segment | Paper records | Linked to M anchors | Included in saved tree
+L | 236 | 206 | 234
+M | 237 | 237 | 237
+S | 247 | 167 | 244
+
+There were 153 matched triplets across the paper tables and 152 triplets eligible under the archived tree-analysis criteria. These are public-record linkage counts. They do not mean 152 original sequencing samples yielded all three segments. The original M-only benchmark retained 236 M/Gn calls and one missing result among 237 folders.
+
+Annotation reconciliation and experimental evaluation
+
+An earlier offline package reconciled the paper with pinned public repository annotations and produced an experimental full-segment prototype with held-out evaluation. It is an existing research artifact, not a routinely integrated or clinically validated component. The evaluation results below are quoted from the archived package; they were not recomputed for this handover.
+
+Segment | Trusted records | Correct accepted | Abstained | Errors with lineage withheld
+L | 180 | 169 | 11 | 2
+M | 202 | 187 | 15 | 0
+S | 211 | 193 | 18 | 3
+
+The package reports 549 accepted predictions without label disagreement in the reconciled evaluation set, but five false assignments in the missing-lineage challenge. Those failures preclude a claim of reliable rejection of unseen lineages. Annotation reconciliation also recorded 13 label conflicts and additional unassigned/unmatched records.
+
+Lessons for architecture and interpretation
+
+A shared isolate identifier, a segment label, a lineage annotation and a tree placement are different evidence objects. Confidence depends on the scheme and reference context. Abstention must be visible. Cross-segment comparisons should use comparable accepted results, while unresolved evidence remains unresolved.
+
+The saved benchmark view contains 121 concordant cases, 115 unresolved/incomplete cases and one partially discordant, incomplete case. This is a comparison of labels, not proof of reassortment. Historical package names containing “validated” should not be interpreted as clinical validation.
+
+
+======================================================================
+
+5. bc05: a useful integration case, not a validation claim
+
+bc05 is described by the user as a cattle-serum metagenomic MinION sample. Its preparation and negative-control availability remain unknown. The merged FASTQ contains 5,087,832 reads; gzip/FASTQ integrity and the local/remote checksum match were verified. Transfer completed to wgs3 through an authenticated Roar jump route.
+
+Screening measure | Existing result
+Original input | 5,087,832 reads; 2,578,109,023 bases
+Bovine-mapped reads | 4,721,317 (92.80% of original input)
+Host-unmapped reads screened | 366,515 (7.20% of original input)
+Kraken-classified remaining reads | 284,831 (77.71% of screened reads)
+Unclassified remaining reads | 81,684 (22.29% of screened reads)
+
+The screen used a combined taurine/indicine host panel with mitochondrial representation, followed by the installed 8 GB Standard Kraken database. Results were imported into the project's Kraken output layout. Leading species assignments included Bibersteinia trehalosi and Escherichia coli; 3,472 reads were assigned to the RVFV taxon. These are provisional screening assignments, not diagnoses or abundance estimates.
+
+Current saved evidence | L | M | S
+Called consensus positions | 97.05% | 96.11% | 92.96%
+Separate full-segment assignment | Absent | Absent | Absent
+
+A subsequently saved M/Gn result reports lineage C, with all marker positions called. It is not a full-M lineage result. The report/display work read those existing outputs; it did not launch that targeted analysis. A full-segment assignment record is absent, and no matching saved tree was found for bc05. Both sample and run HTML/PDF report files exist.
+
+What the case exposed
+
+The user reasonably expected whole-genome input to produce an assessment of every segment. The existing workflow recovered the segments but did not automatically produce separate full-segment assignments. A generic “unavailable” label obscured that distinction. The correct product behavior is to describe recovery and assignment independently, with a reason for each missing outcome.
+
+The case also exposed two interface issues: a single merged FASTQ did not fit the MinKNOW-folder importer, and original/staged copies were initially counted as two files. Neither justified deleting and re-importing the project. A separate Run-control inconsistency was corrected in another commit; it should be reviewed independently of the saved-results presentation change.
+
+
+======================================================================
+
+6. Engineering delivery and verification
+
+The work was isolated in feature/rvfv-segment-typing-reports on wgs3. The live review endpoint is localhost:8205 through the user's SSH tunnel. Presentation commit e273729 introduced the RVFV Step 2 saved-results surface. A subsequent documentation commit, 4a7df2b, is current HEAD at this handover check; cd62ee7 is the preceding separate Run-control fix.
+
+Component | What was delivered
+RVFV results component | Moved run-wide saved-result review to Step 2; lineage totals, unresolved reasons, confidence labels, concordance and report links.
+Step 2 navigation | RVFV typing/context first; whole-genome comparison second. FMDV retains its VP1-first pattern.
+Read-only saved-tree view | Reuses the report renderer; retains saved topology, metadata and context labels. Displays recorded support and an explicit missing-tree state.
+Report integration | HTML/PDF sample and run reports from saved inputs, with experimental status and provenance.
+Checks | Frontend build and existing UI logic tests; report regressions; focused read-only endpoint tests; browser checks on benchmark and bc05 saved outputs.
+
+Verification included 28 existing report tests and two new saved-tree endpoint checks. The latter checked empty-state behavior, escaping, unchanged inputs and absence of job launches. Existing tree-view/layout, IGV, Step 2 selection and elapsed-time checks passed. Browser review confirmed the benchmark's 237 sample folders and 19 rendered tree panels, and the distinct bc05 missing-tree state.
+
+Repository and deployment caveats
+
+The checkout is /home/vxk1/rvfv-segments. At the latest read-only check, backend/app/projects.py and frontend/src/App.jsx had uncommitted changes. Those should be reviewed with their owner before release; the working tree must not be assumed identical to HEAD. No merge or push is claimed in this handover.
+
+The tested build used the installed Vite 4.5.14 environment without changing dependencies. Reproducible dependency installation and a fresh-build check remain release tasks. Automatic SSH reconnection was configured separately for the user's existing local access ports; this is access plumbing, not an application feature or scientific validation.
+
+Useful review locations
+
+Presentation code: frontend/src/App.jsx and frontend/src/RvfvResults.jsx. Saved-results/report routing: backend/app/rvfv_mode.py. Report display modules and tests are in bin/rvfv_*report*.py and tests/rvfv_reports/. Scope and checks are described in docs/RVFV_STEP2_VIEW.md. These locations identify review material, not instructions for biological analysis.
+
+
+======================================================================
+
+7. Decisions and remaining work for joint review
+
+Decision / owner to agree | Expected outcome
+Scientific scope | Agree which result claims the RVFV mode may support, under what validation and review requirements. Avoid treating the FMDV analogy as scientific equivalence.
+Analysis-component ownership | A qualified scientific team should decide whether any historical experimental component is suitable for further validation. The five missing-lineage failures and annotation uncertainties remain material.
+vSNP3 versus bdtools boundary | Agree where generic per-sample processing, mode-specific interpretation, result exchange, orchestration and reporting belong. Minimize duplicated logic and preserve existing modes.
+Result semantics | One explicit status for recovery and one for each analysis scope; retain reasons, versions, evidence and provenance. Missing artifacts must not imply absent biology.
+Comparison semantics | Identify marker/full-segment/whole-genome scope and compatible membership. Keep context-source metadata and support methods visible.
+Import and project UX | Finish review of file counting and disabled-action explanations; distinguish single FASTQ imports from MinKNOW run-folder imports.
+Release and documentation | Review outstanding local edits, establish a reproducible build, confirm sample/run report consistency and stale-result handling, and define release ownership.
+
+Suggested acceptance criteria
+
+A reviewer can determine, without reading logs, what happened to each sample, which segments have usable saved recovery evidence, which analyses were actually performed, why a call is missing, and what the tree contains. Run totals reconcile with sample rows. An empty tree panel explains absence instead of showing a generic failure. Switching modes/projects does not leak prior results. Rendering and exporting do not change analysis inputs or outputs.
+
+Proposed review agenda
+
+First, agree on scientific claims and status vocabulary. Second, review the separation of per-sample and run-wide responsibilities. Third, inspect the committed presentation change and outstanding local edits. Fourth, review the archived evidence and limitations separately from software tests. Finally, agree on owners and acceptance criteria for any future integration. No operational targeted-analysis procedure is supplied by this handover.
+
+Questions for Tod and the vSNP3 developers
+
+Does this division fit vSNP3's intended extension model? Which result/provenance conventions should be shared across modes? How should mode-specific reports describe reference compatibility? Which failure and partial-result states should the core workflow expose? What review and validation gates should precede broader deployment?
+
+
+======================================================================
+
+8. Evidence inventory and cover note
+
+This handover is grounded in saved project artifacts, the prior status report, archived public-record package summaries, branch inspection and browser verification. No new sequence analysis, assignment or tree inference was performed to create it.
+
+Material | What it supports
+Prior seven-page status report | Detailed implementation inventory, current bc05 saved recovery, screening totals, limitations and pending work.
+Public-record analysis archive | Paper L/M/S record counts, isolate linkage and saved segment-tree context.
+Experimental evaluation archive | Annotation reconciliation and held-out/missing-lineage findings; not clinical validation.
+Current saved bc05 JSON/report files | Recovery and M/Gn result already present, missing separate L/M/S assignment artifact, and report availability.
+Step 2 implementation notes and screenshots | Observed presentation behavior on the benchmark and bc05, with no analysis launch.
+Git snapshot | e273729 presentation change, 4a7df2b documentation HEAD, and outstanding local edits reported separately.
+
+Project source context
+
+The supplied paper supplement: 1-s2.0-S266652472500179X-mmc1.pdf. Public repository reviewed in earlier work: https://github.com/ajodeh-juma/rvfv-phylogeo (archived evaluation pinned dd4f4c392fec820e8a70c17dac8a922403686ccb). The live saved Gn metadata identifies a separate rvfvtyping source for its marker panel; these sources should not be conflated. The suite repository is https://github.com/kapurlab/bioinformatic_diagnostic_tools. No claim is made that the pinned source represents today's upstream state.
+
+Earlier package READMEs describe their creation-time deployment state. Where those differ from current saved outputs or the current branch, use the dated evidence in this handover. Local archives with “validated” in a name remain experimental research artifacts.
+
+Suggested cover note - for the user to review and send
+
+Tod and team, we have been exploring an experimental RVFV mode within bdtools using the FMDV workflow as a structural model. The aim is to separate reference-based recovery from lineage interpretation, retain uncertainty and provenance, and give both individual samples and whole runs a clear reporting surface. The attached handover explains what we built and why, the public-record work that informed it, and the gaps exposed by a MinION sample. We would especially welcome your views on the division of responsibility between vSNP3 and bdtools, the result/status model, and the validation and maintenance requirements before taking this further. The current work is experimental and is not presented as a clinically validated RVFV pipeline.
+
+Prepared 2 December 2026, America/New_York. Draft for review; not sent.

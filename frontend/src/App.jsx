@@ -5759,7 +5759,7 @@ export default function App() {
     const effectiveRef = reference || projectReference;
     // FMDV mode needs no project-wide reference: each sample chooses its own
     // inside the batch, bounded by fmdvScope.
-    if (!selectedProject || !settingsReady || (!effectiveRef && !fmdvOn)) return;
+    if (!selectedProject || !settingsReady || (!effectiveRef && !fmdvOn && !rvfvOn)) return;
     if (step1JobStatus === "running") {
       setStep1StatusError("Step 1 is already running for this project. Wait for it to finish before starting a new run.");
       return;
@@ -9039,7 +9039,7 @@ export default function App() {
                 </button>
                 <button
                   onClick={step1Run}
-                  disabled={!selectedProject || !settingsReady || (!reference && !projectReference && !fmdvOn) || step1JobStatus === "running" || grabJobStatus === "running"}
+                  disabled={!selectedProject || !settingsReady || (!reference && !projectReference && !fmdvOn && !rvfvOn) || step1JobStatus === "running" || grabJobStatus === "running"}
                   title={
                     step1JobStatus === "running"
                       ? "Step 1 batch is in progress — wait for it to finish"

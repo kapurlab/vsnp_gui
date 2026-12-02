@@ -24,6 +24,7 @@ import FmdvVp1Panel from "./FmdvVp1Panel.jsx";
 import FmdvVp1Results from "./FmdvVp1Results.jsx";
 import FmdvRefFiles from "./FmdvRefFiles.jsx";
 import RvfvPanel from "./RvfvPanel.jsx";
+import RvfvResults from "./RvfvResults.jsx";
 import OntRunImport from "./OntRunImport.jsx";
 import SeqImport from "./SeqImport.jsx";
 import { InputTabs, InputHelp, useInputTab } from "./InputsTabs.jsx";
@@ -9430,6 +9431,7 @@ export default function App() {
                 </div>
                 {qcError ? <div className="note error">{qcError}</div> : null}
                 <QcCriteriaWidget />
+                {rvfvOn && selectedProject ? <RvfvResults apiBase={API_BASE} project={selectedProject} refreshKey={qcRows} busy={step1JobStatus === "running" || step2JobStatus === "running"} /> : null}
                 {fmdvOn && selectedProject ? (() => {
                   // The run report for the outbreak team sits at the project root:
                   // every sample's call on one page, with the serotype trees.

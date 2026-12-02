@@ -6994,6 +6994,7 @@ def _step1_dispatch(
                 "with bin/rvfv_reflib.py build --lib <library>, then its panel with "
                 "bin/rvfv_reflib.py panel --lib <library>."))
         ref_arg, rvfv_after_sample_line = rvfv_mode.step1_plan(rvfv_lib, sys.executable)
+        fmdv_run_report_line = rvfv_mode.report_command(project_dir, rvfv_lib, run_only=True) + ' >>"$OVERALL_LOG" 2>&1 || echo "RVFV: run report failed; saved analysis retained" >>"$OVERALL_LOG"'
         payload.reference = rvfv_mode.REFERENCE
     else:
         fmdv_run_report_line = ":"
@@ -7225,7 +7226,7 @@ def _step1_dispatch(
             "echo \"Duration: $(human_duration ${OVERALL_DURATION})  (${OVERALL_DURATION} seconds)\" >> \"$OVERALL_LOG\"",
             # FMDV mode: the run report for the outbreak team, once every
             # sample has its call. Never changes the batch's exit code.
-            (fmdv_run_report_line if fmdv_mode else ":"),
+            (fmdv_run_report_line if fmdv_mode or rvfv_project else ":"),
             "exit $FAIL",
         ]),
         encoding="utf-8"
@@ -8866,9 +8867,17 @@ def step2_run(project: str, payload: Step2Request):
         extra_lines=[("reference", payload.reference)],
     )
 
+    step2_job_command = wrap_cmd(cfg, cmd)
+    if _project_mode(project_dir) == rvfv_mode.MODE:
+        refresh = rvfv_mode.report_command(project_dir, rvfv_reflib(cfg))
+        step2_job_command = ("( " + step2_job_command + " ); RVFV_ANALYSIS_EXIT=$?; "
+                             "if [ \"$RVFV_ANALYSIS_EXIT\" -eq 0 ]; then " + refresh
+                             + " || echo 'RVFV: report refresh failed; saved analysis retained'; fi; "
+                             "exit \"$RVFV_ANALYSIS_EXIT\"")
+
     job_id = job_manager.start_job(
         name="step2",
-        command=wrap_cmd(cfg, cmd),
+        command=step2_job_command,
         cwd=run_dir,
         env=step2_env,
         finalize_callback=prov_finalize_cb,

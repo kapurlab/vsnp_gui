@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -55,7 +56,7 @@ def test_the_step1_plan():
         check("rvfv_consensus.py" in line and "rvfv_gn_type.py" in line, True,
               "the consensus runs, then the caller")
         check(line.index("rvfv_consensus.py") < line.index("rvfv_gn_type.py"), True, "in that order")
-        check(line.count("|| echo"), 2, "neither step can fail the sample")
+        check(line.count("|| echo"), 3, "neither step can fail the sample")
         check("/opt/env/bin/python" in line, True, "the backend's own interpreter runs them")
         check("--lib " in line and str(lib) in line, True, "and both are told where the library is")
         check("fmdv_choose_reference" in line, False, "there is no per-sample reference chooser")
@@ -66,7 +67,7 @@ def test_the_step1_plan_quotes_a_difficult_path():
     ref_arg, line = rvfv_mode.step1_plan(lib)
     check(ref_arg, "-t '/tmp/rvfv refs; rm -rf x/reference_options/RVFV_A_ZH-548'",
           "the reference folder reaches the script quoted whole")
-    check(line.count("'/tmp/rvfv refs; rm -rf x'"), 2, "and so does the library, once per call")
+    check(line.count("'/tmp/rvfv refs; rm -rf x'"), 3, "and so does the library, once per call")
     check("; rm -rf x" in line.replace("'/tmp/rvfv refs; rm -rf x'", ""), False,
           "nothing of it is left unquoted")
 
@@ -260,7 +261,8 @@ def test_the_mode_is_turned_on_and_off():
         check("typing_ready" in summary, True,
               "and whether a lineage can be called at all, since a missing BLAST+ "
               "leaves samples uncalled without failing them")
-        check(rvfv_mode.typing_ready(str(lib)), False, "no blastn in an empty tools folder")
+        with patch.object(rvfv_mode.shutil, "which", return_value=None):
+            check(rvfv_mode.typing_ready(str(lib)), False, "no blastn in an empty tools folder")
         (lib / "blastn").write_text("#!/bin/sh\n")
         check(rvfv_mode.typing_ready(str(lib)), True, "blastn in the tools folder is enough")
 

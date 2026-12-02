@@ -59,6 +59,7 @@ export default function RvfvPanel({ apiBase, project, info, busy = false, onInfo
 
   return (
     <div className="note" style={{ marginBottom: "0.5em" }} data-testid="rvfv-panel">
+      <div style={{ fontWeight: 600, marginBottom: "0.4em" }}>Experimental RVFV workflow · not clinically validated</div>
       {missing.length ? (
         <div>
           The reference library is not built: {missing.join(", ")} missing under{" "}
@@ -70,7 +71,7 @@ export default function RvfvPanel({ apiBase, project, info, busy = false, onInfo
       ) : (
         <>
           <div>
-            Every sample is mapped to <code>{info?.reference}</code>. The lineage is read from{" "}
+            <strong>Stage 1: mapping.</strong> Every sample is mapped to <code>{info?.reference}</code>. <strong>Stage 2: marker typing.</strong> The lineage is read from{" "}
             {interval ? <code>{interval}</code> : "the Gn marker"}
             {typeof marker.length === "number" ? `, ${marker.length} nt` : ""}, against{" "}
             {typeof panel.records === "number" ? `${panel.records} panel records` : "the panel"}
@@ -105,7 +106,7 @@ export default function RvfvPanel({ apiBase, project, info, busy = false, onInfo
               onClick={recall}
               title="Call every sample again against the panel now installed. Use this after the panel version changes, or for samples run before the panel existed."
             >
-              Type every sample
+              Retype saved Gn markers
             </button>
             {jobId ? <span className="muted" style={{ marginLeft: "0.5em" }}>job {jobId}</span> : null}
           </div>

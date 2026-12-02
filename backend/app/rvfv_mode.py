@@ -18,6 +18,7 @@ mode's worth of code: the Step 1 plan, the Results columns, and a router.
 from __future__ import annotations
 
 import json
+import importlib.util
 import shlex
 import shutil
 import sys
@@ -25,11 +26,24 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 MODE = "rvfv"
 REFERENCE = "RVFV_A_ZH-548"          # bin/rvfv_reflib.py ISOLATES[0]["safe"]
 BIN_DIR = Path(__file__).resolve().parent.parent.parent / "bin"
+_spec = importlib.util.spec_from_file_location("rvfv_report_state", BIN_DIR / "rvfv_report_state.py")
+report_state = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(report_state)
+
+
+def report_command(project: Path, lib: Path, *, run_only=False, python_exe="") -> str:
+    """Presentation only: never invokes a caller or changes saved analysis."""
+    args = [python_exe or sys.executable, str(BIN_DIR / (
+        "rvfv_run_report.py" if run_only else "rvfv_sample_report.py")), "--project", str(project)]
+    if not run_only:
+        args += ["--lib", str(lib)]
+    return shlex.join(args)
 
 
 def reference_folder(lib: Path) -> Path:
@@ -95,6 +109,9 @@ def step1_plan(lib: Path, python_exe: str = "") -> Tuple[str, str]:
         + "\n    " + shlex.quote(python) + " " + shlex.quote(typer)
         + " --sample-dir \"$(pwd)\" --lib " + lib_arg
         + " >>\"$LOG\" 2>&1 || echo \"RVFV: Gn typing failed for $d\" | tee -a \"$LOG\""
+        + "\n    " + shlex.quote(python) + " " + shlex.quote(str(BIN_DIR / "rvfv_sample_report.py"))
+        + " --sample-dir \"$(pwd)\" --lib " + lib_arg
+        + " >>\"$LOG\" 2>&1 || echo \"RVFV: report generation failed for $d; saved analysis retained\" | tee -a \"$LOG\""
     )
     return f"-t {shlex.quote(str(folder))}", line
 
@@ -292,5 +309,44 @@ def make_router(load_config: Callable[[], Dict], project_dir_for: Callable[[Dict
         out["reference"] = REFERENCE
         out["calls"] = project_lineages(project_dir / "step1")
         return out
+
+    @router.get("/api/projects/{project}/rvfv/results")
+    def rvfv_results(project: str):
+        _, project_dir = _rvfv_project(project)
+        step1 = project_dir / "step1"
+        samples = [report_state.sample_summary(p) for p in sorted(step1.iterdir())
+                   if p.is_dir() and not p.name.startswith((".", "_"))
+                   and p.resolve().is_relative_to(project_dir.resolve())] if step1.is_dir() else []
+        return {"experimental": True, "notice": report_state.EXPERIMENTAL,
+                "samples": samples,
+                "report_context": report_state.read_json(project_dir / "project.json").get("report_context", ""),
+                "reports": {ext: (project_dir / f"{project_dir.name}_RVFV_run_report.{ext}").is_file()
+                            for ext in ("html", "pdf")},
+                "report_status": report_state.read_json(project_dir / "rvfv_run_report_status.json")}
+
+    @router.post("/api/projects/{project}/rvfv/reports")
+    def rvfv_reports_generate(project: str):
+        cfg, project_dir = _rvfv_project(project)
+        job_id = start_job(name=f"rvfv_reports:{project}",
+                           command=report_command(project_dir, lib_for(cfg)), cwd=job_cwd,
+                           category="rvfv_reports", max_concurrent=1)
+        return {"job_id": job_id, "analysis_rerun": False}
+
+    @router.get("/api/projects/{project}/rvfv/reports/{report_path:path}")
+    def rvfv_report_file(project: str, report_path: str):
+        _, project_dir = _rvfv_project(project)
+        rel = Path(report_path)
+        parts = rel.parts
+        ext = rel.suffix
+        valid = ext in (".html", ".pdf") and (
+            len(parts) == 1 and rel.name == f"{project_dir.name}_RVFV_run_report{ext}" or
+            len(parts) == 3 and parts[0] == "step1" and not parts[1].startswith((".", "_"))
+            and parts[2] == f"{parts[1]}_RVFV_report{ext}")
+        target = (project_dir / rel).resolve()
+        if not valid or not target.is_relative_to(project_dir.resolve()) or not target.is_file():
+            raise HTTPException(status_code=404, detail="Report not found")
+        return FileResponse(target, media_type="text/html" if ext == ".html" else "application/pdf",
+                            headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox allow-same-origin",
+                                     "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
     return router

@@ -1,0 +1,40 @@
+{
+  "sample": "HE687306",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:35",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "HE687306_R1.fastq.gz",
+    "r2": "HE687306_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "HE687306",
+  "kind": "genbank",
+  "header": "HE687306.1 Rift Valley fever virus complete M segment, strain 2008/00101, genomic RNA.",
+  "sha256": "fda2010089371fb69fb95dd2172d01b14a643f427d87efd5beaefd94ad7543cf",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Mayotte",
+    "year": "2008",
+    "host": "Homo sapiens",
+    "accession": "HE687306",
+    "isolate": "2008/00101"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

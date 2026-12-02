@@ -1,0 +1,40 @@
+{
+  "sample": "DQ380197",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:35",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "DQ380197_R1.fastq.gz",
+    "r2": "DQ380197_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "DQ380197",
+  "kind": "genbank",
+  "header": "DQ380197.1 Rift Valley fever virus strain Saudi 2000-10911 segment M, complete sequence.",
+  "sha256": "e0248c74a4cc38eef2ae202b511f02f39477afa99db397477f580310270a6560",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Saudi Arabia",
+    "year": "2000",
+    "host": "Homo sapiens",
+    "accession": "DQ380197",
+    "isolate": "Saudi 2000-10911"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

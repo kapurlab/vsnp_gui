@@ -1,0 +1,238 @@
+sample,M_accession,M_version,isolate,country,year,M_published_lineage,L_accession,L_version,L_published_lineage,L_match_status,L_match_note,S_accession,S_version,S_published_lineage,S_match_status,S_match_note,three_segments_matched
+DQ380183,DQ380183,DQ380183.1,OS-9,mauritania,1987,N,DQ375397,DQ375397.1,N,matched_identifier,,DQ380179,DQ380179.1,N,matched_identifier,,True
+DQ380184,DQ380184,DQ380184.1,OS-3,mauritania,1987,N,DQ375396,DQ375396.1,N,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+DQ380185,DQ380185,DQ380185.1,OS-8,mauritania,1987,N,DQ375395,DQ375395.1,N,matched_identifier,,DQ380177,DQ380177.1,N,matched_identifier,,True
+DQ380186,DQ380186,DQ380186.1,OS-1,mauritania,1987,N,DQ375398,DQ375398.1,N,matched_identifier,,DQ380180,DQ380180.1,N,matched_identifier,,True
+DQ380187,DQ380187,DQ380187.1,ARD-38388,burkina faso,1983,N,DQ375399,DQ375399.1,N,matched_identifier,,DQ380181,DQ380181.1,N,matched_identifier,,True
+DQ380188,DQ380188,DQ380188.1,763/70,zimbabwe,1970,L,DQ375426,DQ375426.1,L,matched_identifier,,DQ380174,DQ380174.1,L,matched_identifier,,True
+DQ380189,DQ380189,DQ380189.1,SA-75,south africa,1975,L,DQ375428,DQ375428.1,L,matched_identifier,,DQ380175,DQ380175.1,L,matched_identifier,,True
+DQ380190,DQ380190,DQ380190.1,Kenya 56 (IB8),kenya,,L,DQ375427,DQ375427.1,L,matched_identifier,,DQ380176,DQ380176.1,L,matched_identifier,,True
+DQ380191,DQ380191,DQ380191.1,Entebbe,uganda,1944,K,DQ375429,DQ375429.1,K,matched_identifier,,DQ380156,DQ380156.1,K,matched_identifier,,True
+DQ380194,DQ380194,DQ380194.1,2373/74,zimbabwe,1974,K,DQ375432,DQ375432.1,K,matched_identifier,,DQ380159,DQ380159.1,K,matched_identifier,,True
+DQ380195,DQ380195,DQ380195.1,SA-51 (Van Wyck),south africa,1951,O,DQ375433,DQ375433.1,O,matched_identifier,,DQ380158,DQ380158.1,O,matched_identifier,,True
+DQ380196,DQ380196,DQ380196.1,Kenya 9800523,kenya,1998,C,DQ375400,DQ375400.1,C,matched_identifier,,DQ380169,DQ380169.1,C,matched_identifier,,True
+DQ380197,DQ380197,DQ380197.1,Saudi 2000-10911,saudi arabia,2000,C,DQ375401,DQ375401.1,C,matched_identifier,,DQ380170,DQ380170.1,C,matched_identifier,,True
+DQ380198,DQ380198,DQ380198.1,Kenya 83 (21445),kenya,1983,C,DQ375402,DQ375402.1,C,matched_identifier,,DQ380171,DQ380171.1,C,matched_identifier,,True
+DQ380199,DQ380199,DQ380199.1,T-46 (228113),egypt,1977,A,DQ375405,DQ375405.1,A,matched_identifier,,DQ380147,DQ380147.1,A,matched_identifier,,True
+DQ380200,DQ380200,DQ380200.1,ZH-501,egypt,1977,A,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+DQ380201,DQ380201,DQ380201.1,T1,egypt,1977,A,DQ375407,DQ375407.1,A,matched_identifier,,DQ380150,DQ380150.1,A,matched_identifier,,True
+DQ380203,DQ380203,DQ380203.1,ZH-1776,egypt,1978,A,DQ375411,DQ375411.1,A,matched_identifier,,DQ380153,DQ380153.1,A,matched_identifier,,True
+DQ380204,DQ380204,DQ380204.1,ZM-657,egypt,1978,A,DQ375409,DQ375409.1,A,matched_identifier,,DQ380146,DQ380146.1,A,matched_identifier,,True
+DQ380205,DQ380205,DQ380205.1,ZS-6365,egypt,1979,A,DQ375410,DQ375410.1,A,matched_identifier,,DQ380145,DQ380145.1,A,matched_identifier,,True
+DQ380207,DQ380207,DQ380207.1,ZC-3349,egypt,1978,A,DQ375412,DQ375412.1,A,matched_identifier,,DQ380152,DQ380152.1,A,matched_identifier,,True
+DQ380209,DQ380209,DQ380209.1,2250/74,zimbabwe,1974,A,DQ375413,DQ375413.1,A,matched_identifier,,DQ380143,DQ380143.1,A,matched_identifier,,True
+DQ380210,DQ380210,DQ380210.1,MgH824,madagascar,1979,A,DQ375414,DQ375414.1,A,matched_identifier,,DQ380144,DQ380144.1,A,matched_identifier,,True
+DQ380211,DQ380211,DQ380211.1,73HB1449,central african republic,1973,E,,,,not_listed_with_matching_identifier,,DQ380162,DQ380162.1,E,matched_identifier,,False
+DQ380214,DQ380214,DQ380214.1,1260/78,zimbabwe,1978,E,DQ375418,DQ375418.1,E,matched_identifier,,DQ380164,DQ380164.1,E,matched_identifier,,True
+DQ380215,DQ380215,DQ380215.1,ANK-3837,guinea,1981,G,,,,not_listed_with_matching_identifier,,DQ380165,DQ380165.1,G,matched_identifier,,False
+DQ380216,DQ380216,DQ380216.1,ANK-6087,guinea,1984,G,DQ375421,DQ375421.1,G,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+DQ380217,DQ380217,DQ380217.1,Zinga,central african republic,1969,G,DQ375419,DQ375419.1,G,matched_identifier,,DQ380167,DQ380167.1,G,matched_identifier,,True
+DQ380218,DQ380218,DQ380218.1,Hv-B375,central african republic,1985,G,DQ375422,DQ375422.1,E,matched_identifier,,DQ380161,DQ380161.1,G,matched_identifier,,True
+DQ380219,DQ380219,DQ380219.1,CAR-R1622,central african republic,1985,G,DQ375423,DQ375423.1,E,matched_identifier,,DQ380160,DQ380160.1,G,matched_identifier,,True
+DQ380220,DQ380220,DQ380220.1,1853/78,zimbabwe,1978,G,DQ375424,DQ375424.1,E,matched_identifier,,DQ380168,DQ380168.1,G,matched_identifier,,True
+DQ380221,DQ380221,DQ380221.1,73HB1230,central african republic,1973,D,DQ375425,DQ375425.1,D,matched_identifier,,DQ380172,DQ380172.1,D,matched_identifier,,True
+DQ380222,DQ380222,DQ380222.1,2269/74,zimbabwe,1974,J,DQ375434,DQ375434.1,J,matched_identifier,,DQ380173,DQ380173.1,J,matched_identifier,,True
+EF460404,EF460404,EF460404.1,KEN07-KUR340,kenya,2007,C,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+EF467177,EF467177,EF467177.1,KEN07-KLF112,kenya,2007,C,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+EF467178,EF467178,EF467178.1,KEN06-ELH131B08,kenya,2006,C,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+EU574031,EU574031,EU574031.1,2007004194,kenya,2007,C,EU574004,EU574004.1,C,matched_identifier,,EU574057,EU574057.1,C,matched_identifier,,True
+EU574032,EU574032,EU574032.1,2007004193,kenya,2007,C,EU574005,EU574005.1,C,matched_identifier,,EU574058,EU574058.1,C,matched_identifier,,True
+EU574034,EU574034,EU574034.1,2007003081,kenya,2007,C,EU574007,EU574007.1,C,matched_identifier,,EU574060,EU574060.1,C,matched_identifier,,True
+EU574035,EU574035,EU574035.1,2007002482,kenya,2007,C,EU574009,EU574009.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+EU574036,EU574036,EU574036.1,2007002476,kenya,2007,C,EU574010,EU574010.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+EU574037,EU574037,EU574037.1,2007002445,kenya,2007,C,EU574011,EU574011.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+EU574039,EU574039,EU574039.1,2007002060,kenya,2007,C,EU574013,EU574013.1,C,matched_identifier,,EU574066,EU574066.1,C,matched_identifier,,True
+EU574040,EU574040,EU574040.1,2007001811,kenya,2006,C,EU574014,EU574014.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+EU574041,EU574041,EU574041.1,2007001809,kenya,2006,C,EU574015,EU574015.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+EU574042,EU574042,EU574042.1,2007000618,kenya,2007,C,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+EU574043,EU574043,EU574043.1,2007001602,kenya,2007,C,,,,not_listed_with_matching_identifier,,EU574071,EU574071.1,C,matched_identifier,,False
+EU574044,EU574044,EU574044.1,2007001564,kenya,2007,C,EU574017,EU574017.1,C,matched_identifier,,EU574072,EU574072.1,C,matched_identifier,,True
+EU574046,EU574046,EU574046.1,2007001292,kenya,2007,C,EU574019,EU574019.1,C,matched_identifier,,EU574074,EU574074.1,C,matched_identifier,,True
+EU574047,EU574047,EU574047.1,2007001107,kenya,2007,C,EU574020,EU574020.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+EU574055,EU574055,EU574055.1,2007000094,kenya,2007,C,EU574029,EU574029.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+EU574056,EU574056,EU574056.1,2007000080,kenya,2007,C,,,,not_listed_with_matching_identifier,,EU574087,EU574087.1,C,matched_identifier,,False
+HE687303,HE687303,HE687303.1,2008/00099,mayotte,2008,C,HE687304,HE687304.1,C,matched_identifier,,HE687302,HE687302.1,C,matched_identifier,,True
+HE687306,HE687306,HE687306.1,2008/00101,mayotte,2008,C,HE687305,HE687305.1,C,matched_identifier,,HE687307,HE687307.1,C,matched_identifier,,True
+HM586964,HM586964,HM586964.1,KEN/Gar-004/06,kenya,2006,C,HM586953,HM586953.1,C,matched_identifier,,HM586975,HM586975.1,C,matched_identifier,,True
+HM586965,HM586965,HM586965.1,KEN/Gar-008/06,kenya,2006,C,HM586954,HM586954.1,C,matched_identifier,,HM586976,HM586976.1,C,matched_identifier,,True
+HM586966,HM586966,HM586966.1,KEN/Kil-006/07,kenya,2007,C,HM586955,HM586955.1,C,matched_identifier,,HM586977,HM586977.1,C,matched_identifier,,True
+HM586967,HM586967,HM586967.1,KEN/Mal-032/07,kenya,2007,C,HM586956,HM586956.1,C,matched_identifier,,HM586978,HM586978.1,C,matched_identifier,,True
+HM586968,HM586968,HM586968.1,KEN/Bar-032/07,kenya,2007,C,HM586957,HM586957.1,C,matched_identifier,,HM586979,HM586979.1,C,matched_identifier,,True
+HM586969,HM586969,HM586969.1,KEN/Bar-035/07,kenya,2007,C,HM586958,HM586958.1,C,matched_identifier,,HM586980,HM586980.1,C,matched_identifier,,True
+HM586970,HM586970,HM586970.1,TAN/Tan-001/07,tanzania,2007,C,HM586959,HM586959.1,C,matched_identifier,,HM586981,HM586981.1,C,matched_identifier,,True
+HM586971,HM586971,HM586971.1,TAN/Dod-002/07,tanzania,2007,C,HM586960,HM586960.1,C,matched_identifier,,HM586982,HM586982.1,C,matched_identifier,,True
+HM586972,HM586972,HM586972.1,KEN/Gar-Msq/131B-04/06,kenya,2006,C,,,,not_listed_with_matching_identifier,,HM586983,HM586983.1,C,matched_identifier,,False
+HM586973,HM586973,HM586973.1,KEN/KLF-Msq/091/07,kenya,2007,C,,,,not_listed_with_matching_identifier,,HM586984,HM586984.1,C,matched_identifier,,False
+HQ009512,HQ009512,HQ009512.1,M48/08,madagascar,2008,C,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+JF311377,JF311377,JF311377.1,200803162,madagascar,2008,C,JF311368,JF311368.1,C,matched_identifier,,JF311386,JF311386.1,C,matched_identifier,,True
+JF311378,JF311378,JF311378.1,200803163,madagascar,2008,C,JF311369,JF311369.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+JF311379,JF311379,JF311379.1,200803164,madagascar,2008,C,JF311370,JF311370.1,C,matched_identifier,,JF311388,JF311388.1,C,matched_identifier,,True
+JF311380,JF311380,JF311380.1,200803165,madagascar,2008,C,JF311371,JF311371.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+JF311381,JF311381,JF311381.1,200803166,madagascar,1991,C,JF311372,JF311372.1,C,matched_identifier,,JF311390,JF311390.1,C,matched_identifier,,True
+JF311382,JF311382,JF311382.1,200803167,madagascar,1991,C,JF311373,JF311373.1,C,matched_identifier,,JF311391,JF311391.1,C,matched_identifier,,True
+JF311383,JF311383,JF311383.1,200803168,madagascar,2008,C,JF311374,JF311374.1,C,matched_identifier,,JF311392,JF311392.1,C,matched_identifier,,True
+JF311384,JF311384,JF311384.1,200803169,madagascar,2008,C,JF311375,JF311375.1,C,matched_identifier,,JF311393,JF311393.1,C,matched_identifier,,True
+JF311385,JF311385,JF311385.1,200803170,madagascar,2008,C,JF311376,JF311376.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+JF326191,JF326191,JF326191.1,2007000234,kenya,2007,C,JF326186,JF326186.1,C,matched_identifier,,JF326198,JF326198.1,C,matched_identifier,,True
+JF326192,JF326192,JF326192.1,2007000253,kenya,2006,C,,,,not_listed_with_matching_identifier,,JF326201,JF326201.1,C,matched_identifier,,False
+JF326193,JF326193,JF326193.1,2007000260,kenya,2006,C,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+JF326194,JF326194,JF326194.1,2007000323,tanzania,2007,C,JF326189,JF326189.1,C,matched_identifier,,JF326203,JF326203.1,C,matched_identifier,,True
+JF326195,JF326195,JF326195.1,2007000324,tanzania,2007,C,JF326190,JF326190.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+JF784387,JF784387,JF784387.1,35/74,south africa,1974,L,JF784386,JF784386.1,L,matched_identifier,,JF784388,JF784388.1,L,matched_identifier,,True
+JQ820487,JQ820487,JQ820487.1,Sudan 7-2010,sudan,2010,C,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+JQ820488,JQ820488,JQ820488.1,Sudan 85-2010,sudan,2010,C,JQ820485,JQ820485.1,C,matched_identifier,,JQ820476,JQ820476.1,C,matched_identifier,,True
+KX096942,KX096942,KX096942.1,SA01-1322,saudi arabia,2001,C,KX096941,KX096941.1,C,matched_identifier,,KX096943,KX096943.1,C,matched_identifier,,True
+KX944840,KX944840,KX944840.1,M37/08,south africa,2008,C,KX944863,KX944863.1,C,matched_identifier,,KX944817,KX944817.1,C,matched_identifier,,True
+KX944841,KX944841,KX944841.1,M39/08,south africa,2008,C,KX944864,KX944864.1,C,matched_identifier,,KX944818,KX944818.1,C,matched_identifier,,True
+KX944842,KX944842,KX944842.1,M47/08,south africa,2008,C,KX944865,KX944865.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+KY126690,KY126690,KY126690.1,SPU105/10,south africa,2010,H,KY126665,KY126665.1,H,matched_identifier,,KY196487,KY196487.1,H,matched_identifier,,True
+KY126691,KY126691,KY126691.1,SA129/10,south africa,2010,H,KY126666,KY126666.1,H,matched_identifier,,KY196488,KY196488.1,H,matched_identifier,,True
+KY126692,KY126692,KY126692.1,SPU162/10,south africa,2010,H,KY126667,KY126667.1,H,matched_identifier,,KY196489,KY196489.1,H,matched_identifier,,True
+KY126694,KY126694,KY126694.1,SA275/10,south africa,2010,H,KY126669,KY126669.1,H,matched_identifier,,KY196491,KY196491.1,H,matched_identifier,,True
+KY126695,KY126695,KY126695.1,SA276/10,south africa,2010,H,KY126670,KY126670.1,H,matched_identifier,,KY196492,KY196492.1,H,matched_identifier,,True
+KY126696,KY126696,KY126696.1,SA573/10,south africa,2010,H,KY126671,KY126671.1,H,matched_identifier,,KY196493,KY196493.1,H,matched_identifier,,True
+KY126697,KY126697,KY126697.1,SA982/10,south africa,2010,H,KY126672,KY126672.1,H,matched_identifier,,KY196494,KY196494.1,H,matched_identifier,,True
+KY126698,KY126698,KY126698.1,SA1094/10,south africa,2010,H,KY126673,KY126673.1,H,matched_identifier,,KY196495,KY196495.1,H,matched_identifier,,True
+KY126699,KY126699,KY126699.1,SA1222/10,south africa,2010,H,KY126674,KY126674.1,H,matched_identifier,,KY196496,KY196496.1,H,matched_identifier,,True
+KY126700,KY126700,KY126700.1,SA1796/10,south africa,2010,H,KY126675,KY126675.1,H,matched_identifier,,KY196497,KY196497.1,H,matched_identifier,,True
+KY126701,KY126701,KY126701.1,SA354/11,south africa,2011,H,KY126676,KY126676.1,H,matched_identifier,,KY196498,KY196498.1,H,matched_identifier,,True
+KY126702,KY126702,KY126702.1,SA494/11,south africa,2011,H,KY126677,KY126677.1,H,matched_identifier,,KY196499,KY196499.1,H,matched_identifier,,True
+KY126705,KY126705,KY126705.1,J40/6,south africa,2008,C,KY126680,KY126680.1,C,matched_identifier,,KY196502,KY196502.1,C,matched_identifier,,True
+KY126708,KY126708,KY126708.1,SPU86/09,south africa,2009,C,KY126683,KY126683.1,C,matched_identifier,,KY196505,KY196505.1,C,matched_identifier,,True
+KY126709,KY126709,KY126709.1,SPU404/09,south africa,2009,H,,,,not_listed_with_matching_identifier,,KY196506,KY196506.1,H,matched_identifier,,False
+KY126710,KY126710,KY126710.1,Ar74,south africa,1955,I,KY126685,KY126685.1,I,matched_identifier,,KY196507,KY196507.1,I,matched_identifier,,True
+KY126711,KY126711,KY126711.1,An1830,south africa,1956,I,KY126686,KY126686.1,I,matched_identifier,,KY196508,KY196508.1,I,matched_identifier,,True
+KY126712,KY126712,KY126712.1,Ar12568,south africa,1971,L,KY126687,KY126687.1,L,matched_identifier,,KY196509,KY196509.1,L,matched_identifier,,True
+KY126713,KY126713,KY126713.1,Ar20364,south africa,1981,F,KY126688,KY126688.1,F,matched_identifier,,KY196510,KY196510.1,F,matched_identifier,,True
+KY126714,KY126714,KY126714.1,SPU52/99/1,south africa,1999,C,KY126689,KY126689.1,C,matched_identifier,,KY196511,KY196511.1,C,matched_identifier,,True
+MG659733,MG659733,MG659733.1,Ar 118,south africa,1955,M,MG659819,MG659819.1,K,matched_identifier,,MG659905,MG659905.1,M,matched_identifier,,True
+MG659734,MG659734,MG659734.1,SPU59/10,south africa,2010,H,MG659820,MG659820.1,H,matched_identifier,,MG659906,MG659906.1,H,matched_identifier,,True
+MG659735,MG659735,MG659735.1,SA62/10,south africa,2010,H,MG659821,MG659821.1,H,matched_identifier,,MG659907,MG659907.1,H,matched_identifier,,True
+MG659736,MG659736,MG659736.1,SPU68/10,south africa,2010,H,MG659822,MG659822.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659737,MG659737,MG659737.1,SA71/10,south africa,2010,H,MG659823,MG659823.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659738,MG659738,MG659738.1,SA76/10,south africa,2010,H,MG659824,MG659824.1,H,matched_identifier,,MG659910,MG659910.1,H,matched_identifier,,True
+MG659739,MG659739,MG659739.1,SA79/10,south africa,2010,H,MG659825,MG659825.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659740,MG659740,MG659740.1,SA85/10,south africa,2010,H,MG659826,MG659826.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659741,MG659741,MG659741.1,SPU86/10,south africa,2010,H,MG659827,MG659827.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659742,MG659742,MG659742.1,SA93/10,south africa,2010,H,MG659828,MG659828.1,H,matched_identifier,,MG659914,MG659914.1,H,matched_identifier,,True
+MG659743,MG659743,MG659743.1,SA95/10,south africa,2010,H,MG659829,MG659829.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659744,MG659744,MG659744.1,SPU97/10,south africa,2010,H,MG659830,MG659830.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659745,MG659745,MG659745.1,SPU100/10,south africa,2010,H,MG659831,MG659831.1,H,matched_identifier,,MG659917,MG659917.1,H,matched_identifier,,True
+MG659747,MG659747,MG659747.1,SA106/10,south africa,2010,H,MG659833,MG659833.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659748,MG659748,MG659748.1,SA110/10,south africa,2010,H,MG659834,MG659834.1,H,matched_identifier,,MG659920,MG659920.1,H,matched_identifier,,True
+MG659749,MG659749,MG659749.1,SA122/10,south africa,2010,H,MG659835,MG659835.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659750,MG659750,MG659750.1,SPU126/10,south africa,2010,H,MG659836,MG659836.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659752,MG659752,MG659752.1,SA135/10,south africa,2010,H,MG659838,MG659838.1,H,matched_identifier,,MG659924,MG659924.1,H,matched_identifier,,True
+MG659754,MG659754,MG659754.1,SA206/10,south africa,2010,H,,,,not_listed_with_matching_identifier,,MG659926,MG659926.1,H,matched_identifier,,False
+MG659755,MG659755,MG659755.1,SA220/10,south africa,2010,H,MG659841,MG659841.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659756,MG659756,MG659756.1,SA225/10,south africa,2010,H,MG659842,MG659842.1,H,matched_identifier,,MG659928,MG659928.1,H,matched_identifier,,True
+MG659757,MG659757,MG659757.1,SA226/10,south africa,2010,H,MG659843,MG659843.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659758,MG659758,MG659758.1,SA250/10,south africa,2010,H,MG659844,MG659844.1,H,matched_identifier,,MG659930,MG659930.1,H,matched_identifier,,True
+MG659759,MG659759,MG659759.1,SA257/10,south africa,2010,H,MG659845,MG659845.1,H,matched_identifier,,MG659931,MG659931.1,H,matched_identifier,,True
+MG659760,MG659760,MG659760.1,SA287/10,south africa,2010,H,MG659846,MG659846.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659761,MG659761,MG659761.1,SA317/10,south africa,2010,H,MG659847,MG659847.1,H,matched_identifier,,MG659933,MG659933.1,H,matched_identifier,,True
+MG659762,MG659762,MG659762.1,SA322/10,south africa,2010,H,MG659848,MG659848.1,H,matched_identifier,,MG659934,MG659934.1,H,matched_identifier,,True
+MG659763,MG659763,MG659763.1,SA336/10,south africa,2010,H,MG659849,MG659849.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659764,MG659764,MG659764.1,SA344/10,south africa,2010,H,MG659850,MG659850.1,H,matched_identifier,,MG659936,MG659936.1,H,matched_identifier,,True
+MG659765,MG659765,MG659765.1,SA377/10,south africa,2010,H,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659768,MG659768,MG659768.1,SA414/10,south africa,2010,H,MG659854,MG659854.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659769,MG659769,MG659769.1,SA420/10,south africa,2010,H,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659770,MG659770,MG659770.1,SA424/10,south africa,2010,H,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659771,MG659771,MG659771.1,SA472/10,south africa,2010,H,MG659857,MG659857.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659772,MG659772,MG659772.1,SA482/10,south africa,2010,H,MG659858,MG659858.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659773,MG659773,MG659773.1,SA484/10,south africa,2010,H,MG659859,MG659859.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659774,MG659774,MG659774.1,SA509/10,south africa,2010,H,MG659860,MG659860.1,H,matched_identifier,,MG659946,MG659946.1,H,matched_identifier,,True
+MG659775,MG659775,MG659775.1,SA535/10,south africa,2010,H,MG659861,MG659861.1,H,matched_identifier,,MG659947,MG659947.1,H,matched_identifier,,True
+MG659776,MG659776,MG659776.1,SA538/10,south africa,2010,H,MG659862,MG659862.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659777,MG659777,MG659777.1,SA591/10,south africa,2010,H,MG659863,MG659863.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659778,MG659778,MG659778.1,SA632/10,south africa,2010,H,MG659864,MG659864.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659779,MG659779,MG659779.1,SA633/10,south africa,2010,H,MG659865,MG659865.1,H,matched_identifier,,MG659951,MG659951.1,H,matched_identifier,,True
+MG659781,MG659781,MG659781.1,SA638/10,south africa,2010,H,MG659867,MG659867.1,H,matched_identifier,,MG659953,MG659953.1,H,matched_identifier,,True
+MG659782,MG659782,MG659782.1,SA665/10,south africa,2010,H,MG659868,MG659868.1,H,matched_identifier,,MG659954,MG659954.1,H,matched_identifier,,True
+MG659783,MG659783,MG659783.1,SA705/10,south africa,2010,H,MG659869,MG659869.1,H,matched_identifier,,MG659955,MG659955.1,H,matched_identifier,,True
+MG659784,MG659784,MG659784.1,SA746/10,south africa,2010,H,MG659870,MG659870.1,H,matched_identifier,,MG659956,MG659956.1,H,matched_identifier,,True
+MG659785,MG659785,MG659785.1,SA770/10,south africa,2010,H,MG659871,MG659871.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659786,MG659786,MG659786.1,SA918/10,south africa,2010,H,,,,not_listed_with_matching_identifier,,MG659958,MG659958.1,H,matched_identifier,,False
+MG659787,MG659787,MG659787.1,SA1061/10,south africa,2010,H,MG659873,MG659873.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659788,MG659788,MG659788.1,SA1081/10,south africa,2010,H,MG659874,MG659874.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659789,MG659789,MG659789.1,SA1092/10,south africa,2010,H,MG659875,MG659875.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659790,MG659790,MG659790.1,SA1167/10,south africa,2010,H,MG659876,MG659876.1,H,matched_identifier,,MG659962,MG659962.1,H,matched_identifier,,True
+MG659791,MG659791,MG659791.1,SA1095/10,south africa,2010,H,MG659877,MG659877.1,H,matched_identifier,,MG659963,MG659963.1,H,matched_identifier,,True
+MG659794,MG659794,MG659794.1,SA1171/10,south africa,2010,H,,,,not_listed_with_matching_identifier,,MG659966,MG659966.1,H,matched_identifier,,False
+MG659795,MG659795,MG659795.1,SA1224/10,south africa,2010,H,MG659881,MG659881.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659796,MG659796,MG659796.1,SA1282/10,south africa,2010,H,MG659882,MG659882.1,H,matched_identifier,,MG659968,MG659968.1,H,matched_identifier,,True
+MG659798,MG659798,MG659798.1,SA1372/10,south africa,2010,H,MG659884,MG659884.1,H,matched_identifier,,MG659970,MG659970.1,H,matched_identifier,,True
+MG659799,MG659799,MG659799.1,SA1405/10,south africa,2010,H,MG659885,MG659885.1,H,matched_identifier,,MG659971,MG659971.1,H,matched_identifier,,True
+MG659800,MG659800,MG659800.1,SA1457/10,south africa,2010,H,MG659886,MG659886.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659801,MG659801,MG659801.1,SA1518/10,south africa,2010,H,MG659887,MG659887.1,H,matched_identifier,,MG659973,MG659973.1,H,matched_identifier,,True
+MG659803,MG659803,MG659803.1,SA1797/10,south africa,2010,H,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659804,MG659804,MG659804.1,SA67/11,south africa,2011,H,MG659890,MG659890.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659805,MG659805,MG659805.1,SA295/11,south africa,2011,H,MG659891,MG659891.1,H,matched_identifier,,MG659977,MG659977.1,H,matched_identifier,,True
+MG659806,MG659806,MG659806.1,SA320/11,south africa,2011,H,MG659892,MG659892.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659807,MG659807,MG659807.1,SA327/11,south africa,2011,H,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659808,MG659808,MG659808.1,SA342/11,south africa,2011,H,MG659894,MG659894.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659810,MG659810,MG659810.1,SA389/11,south africa,2011,H,,,,not_listed_with_matching_identifier,,MG659982,MG659982.1,H,matched_identifier,,False
+MG659811,MG659811,MG659811.1,SA579/11,namibia,2011,H,MG659897,MG659897.1,H,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+MG659812,MG659812,MG659812.1,B314,kenya,1962,K,MG659898,MG659898.1,K,matched_identifier,,MG659984,MG659984.1,K,matched_identifier,,True
+MG659813,MG659813,MG659813.1,S35,kenya,1972,B,MG659899,MG659899.1,B,matched_identifier,,MG659985,MG659985.1,B,matched_identifier,,True
+MG659814,MG659814,MG659814.1,VRL2051/76,zimbabwe,1976,C,MG659900,MG659900.1,C,matched_identifier,,MG659986,MG659986.1,C,matched_identifier,,True
+MG659815,MG659815,MG659815.1,VRL1217/78,zimbabwe,1978,C,MG659901,MG659901.1,C,matched_identifier,,MG659987,MG659987.1,C,matched_identifier,,True
+MG659816,MG659816,MG659816.1,VRL1290/78,zimbabwe,1978,C,MG659902,MG659902.1,C,matched_identifier,,MG659988,MG659988.1,C,matched_identifier,,True
+MG659818,MG659818,MG659818.1,HD21955,senegal,1975,N,MG659904,MG659904.1,N,matched_identifier,,MG659990,MG659990.1,N,matched_identifier,,True
+MT561460,MT561460,MT561460.1,Namibia_2010,namibia,2010,H,,,,not_listed_with_matching_identifier,,MT561459,MT561459.1,H,matched_identifier,,False
+NC-014396,NC_014396,NC_014396.1,ZH-548,egypt,1977,A,NC_014397,NC_014397.1,A,matched_identifier,,NC_014395,NC_014395.1,A,matched_identifier,,True
+ON060820,ON060820,ON060820.1,201902764_M|Uganda|2018,uganda,2018,C,,,,not_listed_with_matching_identifier,,ON060821,ON060821.1,C,matched_identifier,,False
+OQ440143,OQ440143,OQ440143.1,Lunyo,uganda,1955,L,OQ440142,OQ440142.1,K,matched_identifier,,MG659989,MG659989.1,M,matched_identifier,Collection-date precision or value differs: 09-Jul-1955 vs 1955,True
+OR780618,OR780618,OR780618.1,BDI0002,burundi,2022,C,OR780625,OR780625.1,C,matched_identifier,,OR780613,OR780613.1,C,matched_identifier,,True
+OR780619,OR780619,OR780619.1,BDI0003,burundi,2022,C,OR780626,OR780626.1,C,matched_identifier,,OR780614,OR780614.1,C,matched_identifier,,True
+OR780620,OR780620,OR780620.1,BDI0005,burundi,2022,C,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+OR780621,OR780621,OR780621.1,BDI0006,burundi,2022,C,OR780627,OR780627.1,C,matched_identifier,,OR780615,OR780615.1,C,matched_identifier,,True
+OR780622,OR780622,OR780622.1,BDI0007,burundi,2022,C,OR780628,OR780628.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+OR780623,OR780623,OR780623.1,BDI0008,burundi,2022,C,OR780629,OR780629.1,C,matched_identifier,,OR780617,OR780617.1,C,matched_identifier,,True
+OR780624,OR780624,OR780624.1,BDI0009,burundi,2022,C,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+PP746342,PP746342,PP746342.1,Rwanda2022P1,rwanda,2022,C,PP746304,PP746304.1,C,matched_identifier,,PP746379,PP746379.1,C,matched_identifier,Collection-date precision or value differs: 2022-06-01 vs 2022-01-06,True
+PP746343,PP746343,PP746343.1,Rwanda2022P100,rwanda,2022,C,PP746305,PP746305.1,C,matched_identifier,,PP746380,PP746380.1,C,matched_identifier,,True
+PP746344,PP746344,PP746344.1,Rwanda2022P102,rwanda,2022,C,PP746306,PP746306.1,C,matched_identifier,,PP746381,PP746381.1,C,matched_identifier,Collection-date precision or value differs: 2022-08-05 vs 2022-05-08,True
+PP746345,PP746345,PP746345.1,Rwanda2022P103,rwanda,2022,C,PP746307,PP746307.1,C,matched_identifier,,PP746382,PP746382.1,C,matched_identifier,,True
+PP746346,PP746346,PP746346.1,Rwanda2022P104,rwanda,2022,C,PP746308,PP746308.1,C,matched_identifier,,PP746383,PP746383.1,C,matched_identifier,,True
+PP746347,PP746347,PP746347.1,Rwanda2022P11,rwanda,2022,C,PP746309,PP746309.1,C,matched_identifier,,PP746384,PP746384.1,C,matched_identifier,Collection-date precision or value differs: 2022-06-09 vs 2022-09-06,True
+PP746348,PP746348,PP746348.1,Rwanda2022P110,rwanda,2022,C,PP746310,PP746310.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+PP746349,PP746349,PP746349.1,Rwanda2022P116,rwanda,2022,C,PP746311,PP746311.1,C,matched_identifier,,PP746386,PP746386.1,C,matched_identifier,Collection-date precision or value differs: 2022-07-01 vs 2022-01-07,True
+PP746350,PP746350,PP746350.1,Rwanda2022P13,rwanda,2022,C,PP746313,PP746313.1,C,matched_identifier,,PP746387,PP746387.1,C,matched_identifier,Collection-date precision or value differs: 2022-06-08 vs 2022-08-06,True
+PP746351,PP746351,PP746351.1,Rwanda2022P2,rwanda,2022,C,PP746314,PP746314.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+PP746352,PP746352,PP746352.1,Rwanda2022P23,rwanda,2022,C,PP746315,PP746315.1,C,matched_identifier,,PP746389,PP746389.1,C,matched_identifier,,True
+PP746353,PP746353,PP746353.1,Rwanda2022P26,rwanda,2022,C,PP746316,PP746316.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+PP746354,PP746354,PP746354.1,Rwanda2022P302,rwanda,2022,C,PP746317,PP746317.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+PP746355,PP746355,PP746355.1,Rwanda2022P319,rwanda,2022,C,PP746318,PP746318.1,C,matched_identifier,,PP746393,PP746393.1,C,matched_identifier,,True
+PP746358,PP746358,PP746358.1,Rwanda2022P35,rwanda,2022,C,PP746322,PP746322.1,C,matched_identifier,,PP746395,PP746395.1,C,matched_identifier,,True
+PP746360,PP746360,PP746360.1,Rwanda2022P40,rwanda,2022,C,PP746324,PP746324.1,C,matched_identifier,,PP746398,PP746398.1,C,matched_identifier,Collection-date precision or value differs: 2022-07-03 vs 2022-03-07,True
+PP746361,PP746361,PP746361.1,Rwanda2022P45,rwanda,2022,C,PP746325,PP746325.1,C,matched_identifier,,PP746399,PP746399.1,C,matched_identifier,,True
+PP746362,PP746362,PP746362.1,Rwanda2022P47,rwanda,2022,C,PP746326,PP746326.1,C,matched_identifier,,PP746400,PP746400.1,C,matched_identifier,Collection-date precision or value differs: 2022-06-09 vs 2022-09-06,True
+PP746364,PP746364,PP746364.1,Rwanda2022P55,rwanda,2022,C,PP746328,PP746328.1,C,matched_identifier,,PP746402,PP746402.1,C,matched_identifier,Collection-date precision or value differs: 2022-06-12 vs 2022-12-06,True
+PP746365,PP746365,PP746365.1,Rwanda2022P61,rwanda,2022,C,PP746329,PP746329.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+PP746366,PP746366,PP746366.1,Rwanda2022P66,rwanda,2022,C,PP746330,PP746330.1,C,matched_identifier,,PP746404,PP746404.1,C,matched_identifier,,True
+PP746368,PP746368,PP746368.1,Rwanda2022P69,rwanda,2022,C,PP746333,PP746333.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+PP746369,PP746369,PP746369.1,Rwanda2022P7,rwanda,2022,C,PP746334,PP746334.1,C,matched_identifier,,,,,not_listed_with_matching_identifier,,False
+PP746371,PP746371,PP746371.1,Rwanda2022P73,rwanda,2022,C,PP746335,PP746335.1,C,matched_identifier,,PP746408,PP746408.1,C,matched_identifier,Collection-date precision or value differs: 2022-07-03 vs 2022-03-07,True
+PP746372,PP746372,PP746372.1,Rwanda2022P76,rwanda,2022,C,PP746336,PP746336.1,C,matched_identifier,,PP746409,PP746409.1,C,matched_identifier,,True
+PP746373,PP746373,PP746373.1,Rwanda2022P80,rwanda,2022,C,PP746337,PP746337.1,C,matched_identifier,,PP746410,PP746410.1,C,matched_identifier,,True
+PP746374,PP746374,PP746374.1,Rwanda2022P85,rwanda,2022,C,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+PP746375,PP746375,PP746375.1,Rwanda2022P86,rwanda,2022,C,PP746338,PP746338.1,C,matched_identifier,,PP746411,PP746411.1,C,matched_identifier,,True
+PP746376,PP746376,PP746376.1,Rwanda2022P90,rwanda,2022,C,PP746339,PP746339.1,C,matched_identifier,,PP746412,PP746412.1,C,matched_identifier,Collection-date precision or value differs: 2022-07-09 vs 2022-09-07,True
+PP746378,PP746378,PP746378.1,Rwanda2022P99,rwanda,2022,C,PP746341,PP746341.1,C,matched_identifier,,PP746414,PP746414.1,C,matched_identifier,,True
+PP746418,PP746418,PP746418.1,250618,kenya,2018,C,PP746415,PP746415.1,C,matched_identifier,,PP746421,PP746421.1,C,matched_identifier,,True
+PP746420,PP746420,PP746420.1,K2,kenya,2007,C,,,,not_listed_with_matching_identifier,,,,,not_listed_with_matching_identifier,,False
+PP746428,PP746428,PP746428.1,CML3,kenya,2018,C,PP746424,PP746424.1,C,matched_identifier,,PP746432,PP746432.1,C,matched_identifier,,True
+PP746429,PP746429,PP746429.1,J10,kenya,2007,C,PP746425,PP746425.1,C,matched_identifier,,PP746433,PP746433.1,C,matched_identifier,,True
+PP746430,PP746430,PP746430.1,J8,kenya,2007,C,PP746426,PP746426.1,C,matched_identifier,,PP746434,PP746434.1,C,matched_identifier,,True
+PP746431,PP746431,PP746431.1,J9,kenya,2007,C,PP746427,PP746427.1,C,matched_identifier,,PP746435,PP746435.1,C,matched_identifier,,True
+PP746439,PP746439,PP746439.1,KEM-BR,kenya,2007,C,PP746436,PP746436.1,C,matched_identifier,,PP746442,PP746442.1,C,matched_identifier,,True
+PP746441,PP746441,PP746441.1,KEM-ND,kenya,2007,C,PP746438,PP746438.1,C,matched_identifier,,PP746444,PP746444.1,C,matched_identifier,,True
+PP746453,PP746453,PP746453.1,A-MO,kenya,2020,C,PP746445,PP746445.1,C,matched_identifier,,PP746461,PP746461.1,C,matched_identifier,,True
+PP746456,PP746456,PP746456.1,MO-LE,kenya,2007,C,PP746448,PP746448.1,C,matched_identifier,,PP746464,PP746464.1,C,matched_identifier,,True
+PP746458,PP746458,PP746458.1,N12,kenya,2019,C,PP746450,PP746450.1,C,matched_identifier,,PP746466,PP746466.1,C,matched_identifier,,True
+PP746460,PP746460,PP746460.1,SWA-ISI,kenya,2020,C,PP746452,PP746452.1,C,matched_identifier,,PP746468,PP746468.1,C,matched_identifier,,True
+PP747234,PP747234,PP747234.1,08HAB,kenya,2018,C,PP747229,PP747229.1,C,matched_identifier,,PP747239,PP747239.1,C,matched_identifier,,True
+PP747235,PP747235,PP747235.1,AM-M1,kenya,2021,C,PP747230,PP747230.1,C,matched_identifier,,PP747240,PP747240.1,C,matched_identifier,,True
+PP747236,PP747236,PP747236.1,Rwanda2018NG10,rwanda,2018,C,PP747231,PP747231.1,C,matched_identifier,,PP747241,PP747241.1,C,matched_identifier,,True
+PP747238,PP747238,PP747238.1,Rwanda2018RU1,rwanda,2018,C,PP747233,PP747233.1,C,matched_identifier,,PP747243,PP747243.1,C,matched_identifier,,True

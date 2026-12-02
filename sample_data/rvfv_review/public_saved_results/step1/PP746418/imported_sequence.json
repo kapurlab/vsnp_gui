@@ -1,0 +1,40 @@
+{
+  "sample": "PP746418",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:39",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 775,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3875,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "PP746418_R1.fastq.gz",
+    "r2": "PP746418_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "PP746418",
+  "kind": "genbank",
+  "header": "PP746418.1 Rift Valley fever virus strain 250618 glycoprotein gene, complete cds.",
+  "sha256": "975d71e4854b8e6e2a168d17170d876984b6e77aceab346c1dc915e337d80a25",
+  "length": 3875,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Kenya",
+    "year": "2018",
+    "host": "Homo sapiens",
+    "accession": "PP746418",
+    "isolate": "250618"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

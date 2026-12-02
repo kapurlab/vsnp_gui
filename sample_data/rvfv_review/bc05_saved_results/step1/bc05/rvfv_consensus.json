@@ -1,0 +1,58 @@
+{
+ "sample": "bc05",
+ "reference": "RVFV_A_ZH-548",
+ "method": "reference-anchored per segment: vsnp3 substitutions, N below min_depth, no indels",
+ "min_depth": 10,
+ "alt_qual": 150,
+ "segments": [
+  {
+   "chrom": "NC_014397",
+   "length": 6404,
+   "n_count": 189,
+   "called_percent": 97.05,
+   "substitutions": 175,
+   "ambiguous_to_n": 30,
+   "pileup_overrides": [
+    {
+     "pos": 3723,
+     "from": "A",
+     "to": "G",
+     "count": 75,
+     "depth": 78,
+     "in_vcf": false
+    }
+   ]
+  },
+  {
+   "chrom": "NC_014396",
+   "length": 3885,
+   "n_count": 151,
+   "called_percent": 96.11,
+   "substitutions": 121,
+   "ambiguous_to_n": 33,
+   "pileup_overrides": []
+  },
+  {
+   "chrom": "NC_014395",
+   "length": 1690,
+   "n_count": 119,
+   "called_percent": 92.96,
+   "substitutions": 57,
+   "ambiguous_to_n": 11,
+   "pileup_overrides": []
+  }
+ ],
+ "length": 11979,
+ "called_percent": 96.17,
+ "consensus": "/home/vxk1/projects/MinION_cattle_serum_bc05_20261201/step1/bc05/bc05_consensus.fasta",
+ "written": "2026-12-02T01:32:56",
+ "marker_chrom": "NC_014396",
+ "marker_start": 816,
+ "marker_end": 1305,
+ "marker_length": 490,
+ "marker_called": 490,
+ "marker_called_percent": 100.0,
+ "marker_fasta": "/home/vxk1/projects/MinION_cattle_serum_bc05_20261201/step1/bc05/bc05_Gn.fasta",
+ "marker_region": "Gn",
+ "marker_segment": "M"
+}

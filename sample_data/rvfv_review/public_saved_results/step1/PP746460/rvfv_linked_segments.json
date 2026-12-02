@@ -1,0 +1,32 @@
+{
+  "M_accession": "PP746460",
+  "isolate": "SWA-ISI",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "PP746452.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "99.8751",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "PP746460.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "99.6911",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "PP746468.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "99.9408",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": []
+}

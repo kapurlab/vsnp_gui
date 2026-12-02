@@ -1,0 +1,40 @@
+{
+  "sample": "KY126691",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:36",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "KY126691_R1.fastq.gz",
+    "r2": "KY126691_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "KY126691",
+  "kind": "genbank",
+  "header": "KY126691.1 Rift Valley fever virus isolate SA129/10 segment M, complete sequence.",
+  "sha256": "6c0dfa1befcf0713772a1547909ce39d8d1ab0607d3764946abf37a684ba4342",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "South Africa",
+    "year": "2010",
+    "host": "Homo sapiens",
+    "accession": "KY126691",
+    "isolate": "SA129/10"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

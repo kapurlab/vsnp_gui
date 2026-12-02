@@ -1,0 +1,40 @@
+{
+  "sample": "KX944841",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:36",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "KX944841_R1.fastq.gz",
+    "r2": "KX944841_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "KX944841",
+  "kind": "genbank",
+  "header": "KX944841.1 Rift Valley fever virus isolate M39/08 glycoprotein gene, complete cds.",
+  "sha256": "8d3ba26ad414bf99bb7e89e188090f1de15a1bc7a238422453df54abb3482a60",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "South Africa",
+    "year": "2008",
+    "host": "Buffalo",
+    "accession": "KX944841",
+    "isolate": "M39/08"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

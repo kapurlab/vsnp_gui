@@ -1,0 +1,32 @@
+{
+  "M_accession": "OR780621",
+  "isolate": "BDI0006",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "OR780627.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "90.5684",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "OR780621.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "91.4801",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "OR780615.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "92.6036",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": []
+}

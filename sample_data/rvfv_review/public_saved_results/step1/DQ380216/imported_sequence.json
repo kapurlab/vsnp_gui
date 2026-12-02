@@ -1,0 +1,40 @@
+{
+  "sample": "DQ380216",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:35",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "DQ380216_R1.fastq.gz",
+    "r2": "DQ380216_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "DQ380216",
+  "kind": "genbank",
+  "header": "DQ380216.1 Rift Valley fever virus strain ANK-6087 segment M, complete sequence.",
+  "sha256": "d1539f6d15f3cb330f5ae5c901c08007e71f2cb1fb22b1ed86ac3fe5a4bf8c69",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Guinea",
+    "year": "1984",
+    "host": "Micropterus caffer (bat)",
+    "accession": "DQ380216",
+    "isolate": "ANK-6087"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

@@ -1,0 +1,40 @@
+{
+  "sample": "EU574041",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:35",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "EU574041_R1.fastq.gz",
+    "r2": "EU574041_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "EU574041",
+  "kind": "genbank",
+  "header": "EU574041.1 Rift Valley fever virus strain 2007001809 segment M, complete sequence.",
+  "sha256": "0139d4917b01165fda1d7aeea48896388d02f7371cb1848c1c5615de1e2b8b4a",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Kenya",
+    "year": "2006",
+    "host": "caprine",
+    "accession": "EU574041",
+    "isolate": "2007001809"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

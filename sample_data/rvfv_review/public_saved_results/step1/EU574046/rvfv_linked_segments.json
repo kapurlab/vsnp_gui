@@ -1,0 +1,32 @@
+{
+  "M_accession": "EU574046",
+  "isolate": "2007001292",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "EU574019.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "EU574046.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "EU574074.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": []
+}

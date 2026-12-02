@@ -1,0 +1,40 @@
+{
+  "sample": "OR780624",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:38",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 712,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3558,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "OR780624_R1.fastq.gz",
+    "r2": "OR780624_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "OR780624",
+  "kind": "genbank",
+  "header": "OR780624.1 Rift Valley fever virus isolate BDI0009 glycoprotein gene, partial cds.",
+  "sha256": "314be485bf948a7d5ffd412c421b67277c18f53abc3969d5aba382f3ea8b9961",
+  "length": 3558,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Burundi",
+    "year": "2022",
+    "host": "Bos taurus",
+    "accession": "OR780624",
+    "isolate": "BDI0009"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

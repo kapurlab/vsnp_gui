@@ -1,0 +1,40 @@
+{
+  "sample": "HQ009512",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:36",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "HQ009512_R1.fastq.gz",
+    "r2": "HQ009512_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "HQ009512",
+  "kind": "genbank",
+  "header": "HQ009512.1 Rift Valley fever virus isolate M48/08 segment M, complete sequence.",
+  "sha256": "0f7bf4a99bfb79ec592dcef42d52a47d4e93261153a1e25b350d9b394386c618",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Madagascar",
+    "year": "2008",
+    "host": "bovine",
+    "accession": "HQ009512",
+    "isolate": "M48/08"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

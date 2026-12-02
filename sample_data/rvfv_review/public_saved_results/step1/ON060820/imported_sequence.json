@@ -1,0 +1,40 @@
+{
+  "sample": "ON060820",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:38",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3884,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "ON060820_R1.fastq.gz",
+    "r2": "ON060820_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "ON060820",
+  "kind": "genbank",
+  "header": "ON060820.1 Rift Valley fever virus isolate 201902764_M|Uganda|2018 glycoprotein gene, complete cds.",
+  "sha256": "1ebde83da4e3692bc6e2d636dcdef1247798adffcdbf58e7019445a88b27e94b",
+  "length": 3885,
+  "n_count": 1,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Uganda",
+    "year": "2018",
+    "host": "Homo sapiens",
+    "accession": "ON060820",
+    "isolate": "201902764_M|Uganda|2018"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

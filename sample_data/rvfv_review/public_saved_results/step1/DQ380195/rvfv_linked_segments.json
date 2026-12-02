@@ -1,0 +1,32 @@
+{
+  "M_accession": "DQ380195",
+  "isolate": "SA-51 (Van Wyck)",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "DQ375433.1",
+      "published_lineage": "O",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "99.9844",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "DQ380195.1",
+      "published_lineage": "O",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "DQ380158.1",
+      "published_lineage": "O",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "99.9408",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": []
+}

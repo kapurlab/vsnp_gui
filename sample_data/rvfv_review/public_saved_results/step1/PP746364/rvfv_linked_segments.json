@@ -1,0 +1,34 @@
+{
+  "M_accession": "PP746364",
+  "isolate": "Rwanda2022P55",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "PP746328.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "96.9394",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "PP746364.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "91.8147",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "PP746402.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "95.5621",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": [
+    "S: Collection-date precision or value differs: 2022-06-12 vs 2022-12-06"
+  ]
+}

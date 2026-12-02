@@ -1,0 +1,10 @@
+{
+  "host": "kapurlab-wgs3",
+  "raw_bc05_path": "/home/vxk1/projects/MinION_cattle_serum_bc05_20261201/download/bc05.fastq.gz",
+  "resolved_path": "/home/vxk1/projects/MinION_cattle_serum_bc05_20261201/download/bc05.fastq.gz",
+  "bytes": 2949991548,
+  "sha256_previously_verified": "dc884a4d6c545592f310c6ab0fcfc39cce0d50ce634ca1feecf3f52b78411dd4",
+  "checksum_note": "Recorded from completed transfer verification; not rehashed during handover packaging.",
+  "full_project": "/home/vxk1/projects/MinION_cattle_serum_bc05_20261201",
+  "raw_reads_in_git": false
+}

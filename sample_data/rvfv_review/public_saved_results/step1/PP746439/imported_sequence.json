@@ -1,0 +1,40 @@
+{
+  "sample": "PP746439",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:39",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 726,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3567,
+    "masked_in_reads": 61,
+    "segments": 3,
+    "segments_too_short": 1,
+    "quality": "flat Phred 40",
+    "r1": "PP746439_R1.fastq.gz",
+    "r2": "PP746439_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "PP746439",
+  "kind": "genbank",
+  "header": "PP746439.1 Rift Valley fever virus strain KEM-BR glycoprotein gene, partial cds.",
+  "sha256": "36159af1bca9e2b31b3a863dec98b4579f65137b74efa99831eda29cdf0cfa55",
+  "length": 3840,
+  "n_count": 94,
+  "called_percent": 97.6,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Kenya",
+    "year": "2007",
+    "host": "Homo sapiens",
+    "accession": "PP746439",
+    "isolate": "KEM-BR"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

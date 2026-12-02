@@ -1,0 +1,32 @@
+{
+  "M_accession": "DQ380196",
+  "isolate": "Kenya 9800523",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "DQ375400.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "DQ380196.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "DQ380169.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "99.9408",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": []
+}

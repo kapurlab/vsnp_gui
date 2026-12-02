@@ -1,3 +1,5 @@
+> **USDA RVFV review snapshot:** [Start with the handover, review findings and sample data](docs/usda_review/README.md). Experimental; not clinically validated.
+
 # vSNP GUI
 
 A local web interface for running [vSNP3](https://github.com/USDA-VS/vSNP3) SNP analysis pipelines.

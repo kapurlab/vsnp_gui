@@ -1,0 +1,32 @@
+{
+  "M_accession": "PP747234",
+  "isolate": "08HAB",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "PP747229.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "97.6265",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "PP747234.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "98.816",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "PP747239.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "94.2604",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": []
+}

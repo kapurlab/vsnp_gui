@@ -1,0 +1,122 @@
+diff --git a/backend/app/projects.py b/backend/app/projects.py
+index 9f9704c..fa03550 100644
+--- a/backend/app/projects.py
++++ b/backend/app/projects.py
+@@ -456,8 +456,14 @@ def _dir_device(path: Path) -> Optional[int]:
+         return None
+ 
+ 
+-def _scan_download_reads(download_dir: Path, seen: set) -> None:
+-    """Add every read under ``download/`` (recursively) to the identity set."""
++def _scan_download_reads(download_dir: Path, seen: set,
++                         names: Optional[set] = None) -> None:
++    """Add every read under ``download/`` (recursively) to the identity set.
++
++    ``names`` collects the file names of the DIRECT children only, so Step 1
++    can tell a staged copy of an input from a second input. Staging copies out
++    of download/ itself, so a read nested below it that shares a basename with
++    one of them is a separate input and has to keep counting as one."""
+     if not download_dir.is_dir():
+         return
+     stack = [download_dir]
+@@ -471,11 +477,14 @@ def _scan_download_reads(download_dir: Path, seen: set) -> None:
+                         stack.append(Path(entry.path))
+                     elif _is_read_file(entry.name):
+                         _add_read_identity(entry, dev, seen)
++                        if names is not None and current == download_dir:
++                            names.add(entry.name)
+         except OSError:
+             continue
+ 
+ 
+-def _scan_step1(step1_dir: Path, seen: set) -> int:
++def _scan_step1(step1_dir: Path, seen: set,
++                download_names: Optional[set] = None) -> Tuple[int, int]:
+     """One pass over step1/ for the numbers the project card needs.
+ 
+     Returns the sample count and adds each sample's reads to the shared
+@@ -507,16 +516,27 @@ def _scan_step1(step1_dir: Path, seen: set) -> int:
+     switch's requests validate the index.
+     """
+     if not step1_dir.is_dir():
+-        return 0
++        return 0, 0
+     lst = step1_index.listing(step1_dir)
+     samples = lst.regular()
+     fx = step1_index.facts(step1_dir, lst, validate=False)
++    names = download_names or set()
++    staged = 0
+     for s in samples:
+         for name, _link, dev, ino in fx.get(s.name, {}).get("fq", []):
+             if not _is_read_file(name):
+                 continue
+-            seen.add((dev, ino) if dev is not None else os.path.join(s.path, name))
+-    return len(samples)
++            ident = (dev, ino) if dev is not None else os.path.join(s.path, name)
++            # Staging copies a read from download/ into step1/<sample>/. The
++            # copy is a different file, so (device, inode) cannot see that it
++            # is the same input, and the card counted one input twice. A read
++            # whose name is already in download/ is that copy: count it as
++            # staged rather than as another input, and leave both files alone.
++            if name in names and ident not in seen:
++                staged += 1
++                continue
++            seen.add(ident)
++    return len(samples), staged
+ 
+ 
+ def _count_vcf_database(vcfs_dir: Path) -> Tuple[int, int]:
+@@ -584,11 +604,16 @@ def _project_counts(project_dir: Path, activity: Optional[float] = None) -> Dict
+         # One shared identity set across both read locations, so a download/
+         # symlink pointing at a step1 read (or the reverse) counts once.
+         reads: set = set()
+-        _scan_download_reads(download_dir, reads)
+-        step1_samples = _scan_step1(step1_dir, reads)
++        download_names: set = set()
++        _scan_download_reads(download_dir, reads, download_names)
++        step1_samples, staged_reads = _scan_step1(step1_dir, reads, download_names)
+         step2_vcfs, vcfs_count = _count_vcf_database(vcfs_dir)
+         counts = {
+             "fastq_count": len(reads),
++            # Reads staged into step1/ from download/. Shown apart from the
++            # input count so one input plus its staged copy reads as one
++            # input, not two files.
++            "staged_count": staged_reads,
+             "step1_samples": step1_samples,
+             "step2_html": len(list(step2_dir.glob("*.html"))) if step2_dir.exists() else 0,
+             "step2_vcfs": step2_vcfs,
+@@ -601,6 +626,7 @@ def _project_counts(project_dir: Path, activity: Optional[float] = None) -> Dict
+     except OSError:
+         counts = {
+             "fastq_count": 0,
++            "staged_count": 0,
+             "step1_samples": 0,
+             "step2_html": 0,
+             "step2_vcfs": 0,
+diff --git a/frontend/src/App.jsx b/frontend/src/App.jsx
+index b6690f6..21f982e 100644
+--- a/frontend/src/App.jsx
++++ b/frontend/src/App.jsx
+@@ -7104,7 +7104,12 @@ export default function App() {
+           </div>
+           <div className="status-item">
+             <span className="status-label">FASTQ</span>
+-            <span className="status-value">{selected?.fastq_count ?? 0}</span>
++            <span className="status-value" title={selected?.staged_count
++              ? `${selected.staged_count} of these are staged into Step 1; the staged copy is not counted again.`
++              : undefined}>
++              {selected?.fastq_count ?? 0}
++              {selected?.staged_count ? <span className="muted"> ({selected.staged_count} staged)</span> : null}
++            </span>
+           </div>
+           <div className="status-item">
+             <span className="status-label">Step 1 Samples</span>
+@@ -7470,7 +7475,7 @@ export default function App() {
+                           step1_vcfs cost one directory read per sample — 24,000
+                           of them on an influenza project, each time this list
+                           was fetched. */}
+-                      FASTQ: {p.fastq_count} | Step1: {p.step1_samples} | VCF DB: {p.vcfs_count}
++                      FASTQ: {p.fastq_count}{p.staged_count ? ` (${p.staged_count} staged)` : ""} | Step1: {p.step1_samples} | VCF DB: {p.vcfs_count}
+                       {p.counts_unreadable ? (
+                         <span title="This project's folders could not be read, so its counts are unknown."> ⚠</span>
+                       ) : null}

@@ -1,0 +1,40 @@
+{
+  "sample": "JF311383",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:36",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "JF311383_R1.fastq.gz",
+    "r2": "JF311383_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "JF311383",
+  "kind": "genbank",
+  "header": "JF311383.1 Rift Valley fever virus strain 200803168 segment M, complete sequence.",
+  "sha256": "5d27bb786bca3c0175f05992412462a79de98abc923d0d173ea513a5c3e7e6c2",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Madagascar",
+    "year": "2008",
+    "host": "bovine",
+    "accession": "JF311383",
+    "isolate": "200803168"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

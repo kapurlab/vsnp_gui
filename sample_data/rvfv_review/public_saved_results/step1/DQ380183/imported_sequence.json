@@ -1,0 +1,40 @@
+{
+  "sample": "DQ380183",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:34",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "DQ380183_R1.fastq.gz",
+    "r2": "DQ380183_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "DQ380183",
+  "kind": "genbank",
+  "header": "DQ380183.1 Rift Valley fever virus strain OS-9 segment M, complete sequence.",
+  "sha256": "472ef664cd7000fe4cb5dd0441fdc8b39b588386fbe432fed8866a1ec8dfa95b",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Mauritania",
+    "year": "1987",
+    "host": "Homo sapiens",
+    "accession": "DQ380183",
+    "isolate": "OS-9"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

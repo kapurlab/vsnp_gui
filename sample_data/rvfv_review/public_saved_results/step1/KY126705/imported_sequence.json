@@ -1,0 +1,40 @@
+{
+  "sample": "KY126705",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:36",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "KY126705_R1.fastq.gz",
+    "r2": "KY126705_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "KY126705",
+  "kind": "genbank",
+  "header": "KY126705.1 Rift Valley fever virus isolate J40/6 segment M, complete sequence.",
+  "sha256": "c720d1f0a8fc89b46e5385203a37a48b60b9e655ae5ca7143f6affe72f39b4d1",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "South Africa",
+    "year": "2008",
+    "host": "African buffalo",
+    "accession": "KY126705",
+    "isolate": "J40/6"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

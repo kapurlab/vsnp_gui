@@ -1,0 +1,32 @@
+{
+  "M_accession": "JF784387",
+  "isolate": "35/74",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "JF784386.1",
+      "published_lineage": "L",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "JF784387.1",
+      "published_lineage": "L",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "JF784388.1",
+      "published_lineage": "L",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "99.9408",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": []
+}

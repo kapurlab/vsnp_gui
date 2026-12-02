@@ -1,0 +1,32 @@
+{
+  "M_accession": "MG659735",
+  "isolate": "SA62/10",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "MG659821.1",
+      "published_lineage": "H",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "MG659735.1",
+      "published_lineage": "H",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "MG659907.1",
+      "published_lineage": "H",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": []
+}

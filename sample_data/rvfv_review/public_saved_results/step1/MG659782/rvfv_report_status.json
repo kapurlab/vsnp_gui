@@ -1,0 +1,13 @@
+{
+  "inputs": {
+    "rvfv_gn_type.json": "617156b3148d2bb95f11a2f8890326ebe485b162d38e94cc82c2b077a5afa6c0",
+    "rvfv_consensus.json": "4628341f74483a9e3e21c3c3606839e1a2cc099fc4be9f2ce4c00c161826d7d1",
+    "rvfv_segment_type.json": "8b5dec86c5f0b6ceacddabb09fcdcd9a4f537cb03ed571057c8c7669e47feced",
+    "rvfv_linked_segments.json": "9cce59a26855379d1ee64765aa923ed11844660f5d4bdd13cb74839ef0701d7d",
+    "imported_sequence.json": "023345db0778c2faa8c00708e935f30a0844b527b4292e914876a90db3ba9466"
+  },
+  "experimental": true,
+  "written": "2026-12-02T13:22:03.320589-05:00",
+  "html": true,
+  "pdf": true
+}

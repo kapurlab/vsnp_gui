@@ -1,0 +1,40 @@
+{
+  "sample": "KX096942",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:36",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "KX096942_R1.fastq.gz",
+    "r2": "KX096942_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "KX096942",
+  "kind": "genbank",
+  "header": "KX096942.1 Rift Valley fever virus strain SA01-1322 segment M, complete sequence.",
+  "sha256": "121a5ce16aaf3e777f23e78c0d3a266249159a7d557085a607c5d277b19e75d0",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Saudi Arabia",
+    "year": "2001",
+    "host": "Aedes vexans arabiensis",
+    "accession": "KX096942",
+    "isolate": "SA01-1322"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

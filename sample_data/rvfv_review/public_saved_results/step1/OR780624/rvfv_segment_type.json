@@ -1,0 +1,70 @@
+{
+  "sample": "OR780624",
+  "policy_version": "rvfv-segment-pilot-1",
+  "scheme": "Juma paper A-O annotations reconciled with repository; full segment",
+  "analysis_context": "Isolate-held-out validation on separately downloaded GenBank records. The query isolate and exact sequence duplicates were excluded from training. These are experimental full-segment calls, not replacements for the original M/Gn call or original sample consensus.",
+  "records": [
+    {
+      "segment": "L",
+      "accession": "",
+      "status": "not_available",
+      "candidate": "",
+      "assignment": "",
+      "confidence": "not assessed",
+      "reason": "No unambiguous linked public record"
+    },
+    {
+      "segment": "M",
+      "accession": "OR780624",
+      "paper_lineage": "C",
+      "source_status": "agrees",
+      "trusted_evaluation": "True",
+      "holdout_group": "OR780624",
+      "called_percent": 91.583,
+      "expected_lineage_present": "True",
+      "training_records": 201,
+      "nearest_accession": "OR780618",
+      "candidate": "C",
+      "assignment": "C",
+      "status": "assigned",
+      "confidence": "panel-supported (experimental)",
+      "reason": "passes fixed coverage, group-agreement, separation and training-envelope rules",
+      "nearest_distance": 0.0,
+      "next_lineage_distance": 0.03400786958965711,
+      "margin_reference_bases": 132.12057335581787,
+      "comparable_bases": 3513,
+      "lineage_training_groups": 81,
+      "training_distance_envelope": 0.008751608751608752,
+      "repository_lineage": "C",
+      "repository_status": "assigned (bootstrap value >= 70)",
+      "repository_UFbootstrap": "97",
+      "validation_evidence": {
+        "segment": "M",
+        "lineage": "C",
+        "records": "83",
+        "assigned": "82",
+        "correct": "82",
+        "incorrect": "0",
+        "abstained": "1",
+        "assignment_rate_percent": "98.8",
+        "accuracy_among_assigned_percent": "100.0",
+        "assigned_holdout_groups": "82",
+        "all_correct_holdout_groups": "82",
+        "group_accuracy_wilson95_percent": "[95.52, 100.0]"
+      }
+    },
+    {
+      "segment": "S",
+      "accession": "",
+      "status": "not_available",
+      "candidate": "",
+      "assignment": "",
+      "confidence": "not assessed",
+      "reason": "No unambiguous linked public record"
+    }
+  ],
+  "concordance": "Unresolved / incomplete",
+  "notes": [
+    "Novel-lineage challenge: removing an entire lineage caused 2 false L assignments and 3 false S assignments; M had 0 in this dataset. Panel-supported does not exclude a missing lineage."
+  ]
+}

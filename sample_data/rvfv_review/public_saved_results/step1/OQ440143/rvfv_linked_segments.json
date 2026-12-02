@@ -1,0 +1,35 @@
+{
+  "M_accession": "OQ440143",
+  "isolate": "Lunyo",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "OQ440142.1",
+      "published_lineage": "K",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "OQ440143.1",
+      "published_lineage": "L",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "MG659989.1",
+      "published_lineage": "M",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": [
+    "S: Collection-date precision or value differs: 09-Jul-1955 vs 1955",
+    "Published segment lineage labels differ: L=K, M=L, S=M. This is an annotation discrepancy to review, not a reassortment call."
+  ]
+}

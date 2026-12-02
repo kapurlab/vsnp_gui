@@ -1,0 +1,34 @@
+{
+  "M_accession": "MG659733",
+  "isolate": "Ar 118",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "MG659819.1",
+      "published_lineage": "K",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "MG659733.1",
+      "published_lineage": "M",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "MG659905.1",
+      "published_lineage": "M",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": [
+    "Published segment lineage labels differ: L=K, M=M, S=M. This is an annotation discrepancy to review, not a reassortment call."
+  ]
+}

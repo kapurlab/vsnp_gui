@@ -1,0 +1,32 @@
+{
+  "M_accession": "DQ380209",
+  "isolate": "2250/74",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "DQ375413.1",
+      "published_lineage": "A",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "DQ380209.1",
+      "published_lineage": "A",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "DQ380143.1",
+      "published_lineage": "A",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": []
+}

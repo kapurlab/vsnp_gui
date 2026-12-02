@@ -1,0 +1,40 @@
+{
+  "sample": "MG659807",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:38",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "MG659807_R1.fastq.gz",
+    "r2": "MG659807_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "MG659807",
+  "kind": "genbank",
+  "header": "MG659807.1 Rift Valley fever virus isolate SA327/11 segment M, complete sequence.",
+  "sha256": "204d064482ed415923b3bf4b06211884ca859d7d39ad6ceee2dc7cb40d258941",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "South Africa",
+    "year": "2011",
+    "host": "Homo sapiens",
+    "accession": "MG659807",
+    "isolate": "SA327/11"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

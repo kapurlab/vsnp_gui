@@ -1,0 +1,721 @@
+segment,accession,published_lineage,published_host_country_location,published_year,published_source,source_table
+L,DQ375395,N,Human       Mauritania                   Kiffa,1987,NCBI,Appendix Table S4
+L,DQ375396,N,Human       Mauritania                   Selibaby,1987,NCBI,Appendix Table S4
+L,DQ375397,N,Human       Mauritania                   Ayoun el Atrous,1987,NCBI,Appendix Table S4
+L,DQ375398,N,Human       Mauritania                   Keur Macene,1987,NCBI,Appendix Table S4
+L,DQ375399,N,Mosquito    Burkina Faso                 Fada-Ngourma,1983,NCBI,Appendix Table S4
+L,DQ375400,C,Human       Kenya                        Garissa,1998,NCBI,Appendix Table S4
+L,DQ375401,C,Human       Saudi Arabia                 Jizan,2000,NCBI,Appendix Table S4
+L,DQ375402,C,Mosquito    Kenya                        Ruiru,1983,NCBI,Appendix Table S4
+L,DQ375405,A,Mosquito    Egypt                        Sharqiya,1977,NCBI,Appendix Table S4
+L,DQ375407,A,Mosquito    Egypt                        Sharqiya,1977,NCBI,Appendix Table S4
+L,DQ375409,A,Mosquito    Egypt                        Sharqiya,1978,NCBI,Appendix Table S4
+L,DQ375410,A,Sheep       Egypt                        Gharbiya,1979,NCBI,Appendix Table S4
+L,DQ375411,A,Human       Egypt                        Gharbiya,1978,NCBI,Appendix Table S4
+L,DQ375412,A,Cow         Egypt                        Asyut,1978,NCBI,Appendix Table S4
+L,DQ375413,A,Cow         Zimbabwe                     Beatrice,1974,NCBI,Appendix Table S4
+L,DQ375414,A,Cow         Madagascar                   Moramanga,1979,NCBI,Appendix Table S4
+L,DQ375415,E,Human       Central African Republic     Ombella Mpoko,1974,NCBI,Appendix Table S4
+L,DQ375418,E,Cow         Zimbabwe                     Salisbury,1978,NCBI,Appendix Table S4
+L,DQ375419,G,Human       Central African Republic     Bangui,1969,NCBI,Appendix Table S4
+L,DQ375421,G,Bat         Guinea                       Macenta,1984,NCBI,Appendix Table S4
+L,DQ375422,E,Human       Central African Republic     Mbaki,1985,NCBI,Appendix Table S4
+L,DQ375423,E,Human       Central African Republic     Bangui,1985,NCBI,Appendix Table S4
+L,DQ375424,E,Cow         Zimbabwe                     Sinoia,1978,NCBI,Appendix Table S4
+L,DQ375425,D,Human       Central African Republic     Ombella Mpoko,1973,NCBI,Appendix Table S4
+L,DQ375426,L,Cow         Zimbabwe                     Salisbury,1970,NCBI,Appendix Table S4
+L,DQ375427,L,Cow         Kenya                        Kiambu,1965,NCBI,Appendix Table S4
+L,DQ375428,L,Human       South Africa                 Randfontein,1975,NCBI,Appendix Table S4
+L,DQ375429,K,Human       Uganda                       Entebbe,1944,NCBI,Appendix Table S4
+L,DQ375431,K,Sheep       Kenya                        Kabete,1951,NCBI,Appendix Table S4
+L,DQ375432,K,Cow         Zimbabwe                     Salisbury,1974,NCBI,Appendix Table S4
+L,DQ375433,O,Sheep       South Africa                 Boshof,1951,NCBI,Appendix Table S4
+L,DQ375434,J,Cow         Zimbabwe                     Sinoia,1974,NCBI,Appendix Table S4
+L,EU574004,C,Cow         Kenya                        Kiambu,2007,NCBI,Appendix Table S4
+L,EU574005,C,Cow         Kenya                        Nairobi,2007,NCBI,Appendix Table S4
+L,EU574006,C,Sheep       Kenya                        Baringo,2007,NCBI,Appendix Table S4
+L,EU574007,C,Cow         Kenya                        Embu,2007,NCBI,Appendix Table S4
+L,EU574008,C,Buffalo     Kenya                        Garissa,2007,NCBI,Appendix Table S4
+L,EU574009,C,Cow         Kenya                        Thika,2007,NCBI,Appendix Table S4
+L,EU574010,C,Cow         Kenya                        Nakuru,2007,NCBI,Appendix Table S4
+L,EU574011,C,Cow         Kenya                        Meru Central,2007,NCBI,Appendix Table S4
+L,EU574013,C,Cow         Kenya                        Nairobi,2007,NCBI,Appendix Table S4
+L,EU574014,C,Goat        Kenya                        Garissa,2006,NCBI,Appendix Table S4
+L,EU574015,C,Goat        Kenya                        Garissa,2006,NCBI,Appendix Table S4
+L,EU574017,C,Cow        Kenya          Muranga,2007,NCBI,Appendix Table S4
+L,EU574019,C,Cow        Kenya          Meru South,2007,NCBI,Appendix Table S4
+L,EU574020,C,Cow        Kenya          Thika,2007,NCBI,Appendix Table S4
+L,EU574025,C,Cow        Kenya          Maragua,2007,NCBI,Appendix Table S4
+L,EU574028,C,Cow        Kenya          Maragua,2007,NCBI,Appendix Table S4
+L,EU574029,C,Cow        Kenya          Garissa,2007,NCBI,Appendix Table S4
+L,HE687304,C,Human      Mayotte        Bandraboua,2008,NCBI,Appendix Table S4
+L,HE687305,C,Human      Mayotte        Sada,2008,NCBI,Appendix Table S4
+L,HM586953,C,Human      Kenya          Garissa,2006,NCBI,Appendix Table S4
+L,HM586954,C,Human      Kenya          Garissa,2006,NCBI,Appendix Table S4
+L,HM586955,C,Human      Kenya          Kilifi,2007,NCBI,Appendix Table S4
+L,HM586956,C,Human      Kenya          Malindi,2007,NCBI,Appendix Table S4
+L,HM586957,C,Human      Kenya          Baringo,2007,NCBI,Appendix Table S4
+L,HM586958,C,Human      Kenya          Kiserian,2007,NCBI,Appendix Table S4
+L,HM586959,C,Human      Tanzania       Tanga,2007,NCBI,Appendix Table S4
+L,HM586960,C,Human      Tanzania       Dodoma,2007,NCBI,Appendix Table S4
+L,HM586961,C,Mosquito   Kenya          Garissa,2006,NCBI,Appendix Table S4
+L,HM586962,C,Mosquito   Kenya          Kilifi,2007,NCBI,Appendix Table S4
+L,HM586963,C,Mosquito   Kenya          Kiserian,2007,NCBI,Appendix Table S4
+L,JF311368,C,Human      Madagascar     Taolagnaro,2008,NCBI,Appendix Table S4
+L,JF311369,C,Human      Madagascar     Anjozorobe,2008,NCBI,Appendix Table S4
+L,JF311370,C,Human      Madagascar     Ankazobe,2008,NCBI,Appendix Table S4
+L,JF311371,C,Human      Madagascar     Manjakandriana,2008,NCBI,Appendix Table S4
+L,JF311372,C,Human      Madagascar     Antananarivo,1991,NCBI,Appendix Table S4
+L,JF311373,C,Cow        Madagascar     Antananarivo,1991,NCBI,Appendix Table S4
+L,JF311374,C,Cow        Madagascar     Miarinarivo,2008,NCBI,Appendix Table S4
+L,JF311375,C,Cow        Madagascar     Antsirabe,2008,NCBI,Appendix Table S4
+L,JF311376,C,Cow        Madagascar     Manjakandriana,2008,NCBI,Appendix Table S4
+L,JF326186,C,Mosquito   Kenya          Garissa,2007,NCBI,Appendix Table S4
+L,JF326189,C,Human      Tanzania       Dodoma,2007,NCBI,Appendix Table S4
+L,JF326190,C,Human      Tanzania       Dodoma,2007,NCBI,Appendix Table S4
+L,JF784386,L,Sheep      South Africa   Free State,1974,NCBI,Appendix Table S4
+L,JQ820485,C,Human      Sudan          Gezira,2010,NCBI,Appendix Table S4
+L,KX096938,C,Mosquito   Kenya          Garissa,2006,NCBI,Appendix Table S4
+L,KX096941,C,Mosquito   Saudi Arabia   Aseer,2001,NCBI,Appendix Table S4
+L,KX944851,H,Cow        South Africa   Groenhof,2009,NCBI,Appendix Table S4
+L,KX944862,H,Sheep      South Africa   Middelburg,2010,NCBI,Appendix Table S4
+L,KX944863,C,Buffalo    South Africa   Hoedspruit,2008,NCBI,Appendix Table S4
+L,KX944864,C,Buffalo    South Africa   Mbombela,2008,NCBI,Appendix Table S4
+L,KX944865,C,Cow        South Africa   Bela-Bela,2008,NCBI,Appendix Table S4
+L,KY126665,H,Human      South Africa   Northern cape,2010,NCBI,Appendix Table S4
+L,KY126666,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S4
+L,KY126667,H,Human      South Africa   Northern cape,2010,NCBI,Appendix Table S4
+L,KY126669,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S4
+L,KY126670,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S4
+L,KY126671,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S4
+L,KY126672,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S4
+L,KY126673,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S4
+L,KY126674,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S4
+L,KY126675,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S4
+L,KY126676,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S4
+L,KY126677,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S4
+L,KY126678,H,Human      Namibia        Caprivi,2004,NCBI,Appendix Table S4
+L,KY126680,C,Buffalo    South Africa   Mpumalanga,2008,NCBI,Appendix Table S4
+L,KY126681,C,Cow        South Africa   Bela-Bela,2008,NCBI,Appendix Table S4
+L,KY126683,C,Cow        South Africa   Northern cape,2009,NCBI,Appendix Table S4
+L,KY126685,I,Mosquito   South Africa   Free State,1955,NCBI,Appendix Table S4
+L,KY126686,I,Mosquito   South Africa   Free State,1956,NCBI,Appendix Table S4
+L,KY126687,L,Mosquito   South Africa   Standerton,1971,NCBI,Appendix Table S4
+L,KY126688,F,Mosquito   South Africa   Natal,1981,NCBI,Appendix Table S4
+L,KY126689,C,Buffalo    South Africa   Limpopo,1999,NCBI,Appendix Table S4
+L,MG659819,K,Mosquito   South Africa   Free State,1955,NCBI,Appendix Table S4
+L,MG659820,H,Human   South Africa   Northern cape,2010,NCBI,Appendix Table S4
+L,MG659821,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659822,H,Human   South Africa   Northern cape,2010,NCBI,Appendix Table S4
+L,MG659823,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659824,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659825,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659826,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659827,H,Human   South Africa   Northern cape,2010,NCBI,Appendix Table S4
+L,MG659828,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659829,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659830,H,Human   South Africa   Eastern cape,2010,NCBI,Appendix Table S4
+L,MG659831,H,Human   South Africa   Eastern cape,2010,NCBI,Appendix Table S4
+L,MG659832,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659833,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659834,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659835,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659836,H,Human   South Africa   Eastern cape,2010,NCBI,Appendix Table S4
+L,MG659837,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659838,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659839,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659841,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659842,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659843,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659844,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659845,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659846,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659847,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659848,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659849,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659850,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659853,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659854,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659857,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659858,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659859,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659860,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659861,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659862,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659863,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659864,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659865,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659866,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659867,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659868,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659869,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659870,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659871,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659873,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659874,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659875,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659876,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659877,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659879,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659881,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659882,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659883,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659884,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659885,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659886,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659887,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659888,H,Human   South Africa   Free state,2010,NCBI,Appendix Table S4
+L,MG659890,H,Human   South Africa   Eastern cape,2011,NCBI,Appendix Table S4
+L,MG659891,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S4
+L,MG659892,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S4
+L,MG659894,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S4
+L,MG659895,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S4
+L,MG659897,H,Human      Namibia        Caprivi,2011,NCBI,Appendix Table S4
+L,MG659898,K,Cow        Kenya          Makueni,1962,NCBI,Appendix Table S4
+L,MG659899,B,Sheep      Kenya          Mombasa,1972,NCBI,Appendix Table S4
+L,MG659900,C,Human      Zimbabwe       Gatooma,1976,NCBI,Appendix Table S4
+L,MG659901,C,Sheep      Zimbabwe       Sinoia,1978,NCBI,Appendix Table S4
+L,MG659902,C,Cow        Zimbabwe       Salisbury,1978,NCBI,Appendix Table S4
+L,MG659904,N,Human      Senegal        Kedougou,1975,NCBI,Appendix Table S4
+L,NC_014397,A,Human      Egypt          Sharqiya,1977,NCBI,Appendix Table S4
+L,OQ440142,K,Mosquito   Uganda         Lunyo,1955,NCBI,Appendix Table S4
+L,OR780625,C,Cow        Burundi        Ruyaga,2022,Study,Appendix Table S4
+L,OR780626,C,Cow        Burundi        Ngozi,2022,Study,Appendix Table S4
+L,OR780627,C,Cow        Burundi        Kobero,2022,Study,Appendix Table S4
+L,OR780628,C,Cow        Burundi        Kobero,2022,Study,Appendix Table S4
+L,OR780629,C,Cow        Burundi        Kobero,2022,Study,Appendix Table S4
+L,PP746304,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746305,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S4
+L,PP746306,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S4
+L,PP746307,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S4
+L,PP746308,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S4
+L,PP746309,C,Cow        Rwanda         Kamonyi,2022,Study,Appendix Table S4
+L,PP746310,C,Cow        Rwanda         Nyaruguru,2022,Study,Appendix Table S4
+L,PP746311,C,Cow        Rwanda         Nyanza,2022,Study,Appendix Table S4
+L,PP746313,C,Cow        Rwanda         Kamonyi,2022,Study,Appendix Table S4
+L,PP746314,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746315,C,Cow        Rwanda         Muhanga,2022,Study,Appendix Table S4
+L,PP746316,C,Cow        Rwanda         Muhanga,2022,Study,Appendix Table S4
+L,PP746317,C,Cow        Rwanda         Rusizi,2022,Study,Appendix Table S4
+L,PP746318,C,Cow        Rwanda         Nyamasheke,2022,Study,Appendix Table S4
+L,PP746321,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746322,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746323,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746324,C,Cow        Rwanda         Muhanga,2022,Study,Appendix Table S4
+L,PP746325,C,Cow        Rwanda         Muhanga,2022,Study,Appendix Table S4
+L,PP746326,C,Cow        Rwanda         Kamonyi,2022,Study,Appendix Table S4
+L,PP746327,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746328,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S4
+L,PP746329,C,Cow        Rwanda         Kamonyi,2022,Study,Appendix Table S4
+L,PP746330,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746333,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S4
+L,PP746334,C,Cow        Rwanda         Kamonyi,2022,Study,Appendix Table S4
+L,PP746335,C,Sheep      Rwanda         Muhanga,2022,Study,Appendix Table S4
+L,PP746336,C,Cow        Rwanda         Muhanga,2022,Study,Appendix Table S4
+L,PP746337,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746338,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746339,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746340,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746341,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S4
+L,PP746415,C,Human      Kenya          Wajir,2018,Study,Appendix Table S4
+L,PP746424,C,Cow        Kenya          Marsabit,2018,Study,Appendix Table S4
+L,PP746425,C,Human      Kenya          Baringo,2007,Study,Appendix Table S4
+L,PP746426,C,Human      Kenya          Baringo,2007,Study,Appendix Table S4
+L,PP746427,C,Human      Kenya          Kilifi,2007,Study,Appendix Table S4
+L,PP746436,C,Human      Kenya          Baringo,2007,Study,Appendix Table S4
+L,PP746437,C,Human      Kenya          Kilifi,2007,Study,Appendix Table S4
+L,PP746438,C,Human      Kenya          Baringo,2007,Study,Appendix Table S4
+L,PP746445,C,Human      Kenya          Isiolo,2020,Study,Appendix Table S4
+L,PP746447,C,Human      Kenya          Kilifi,2007,Study,Appendix Table S4
+L,PP746448,C,Human       Kenya                        Nairobi,2007,Study,Appendix Table S4
+L,PP746449,C,Human       Kenya                        Baringo,2007,Study,Appendix Table S4
+L,PP746450,C,Human       Kenya                        Nyandarua,2019,Study,Appendix Table S4
+L,PP746452,C,Human       Kenya                        Isiolo,2020,Study,Appendix Table S4
+L,PP747229,C,Cow         Kenya                        Wajir,2018,Study,Appendix Table S4
+L,PP747230,C,Cow         Kenya                        Kiambu,2021,Study,Appendix Table S4
+L,PP747231,C,Cow         Rwanda                       Ngoma,2018,Study,Appendix Table S4
+L,PP747233,C,Cow         Rwanda                       Rulindo,2018,Study,Appendix Table S4
+M,DQ380183,N,Human       Mauritania                   Ayoun el Atrous,1987,NCBI,Appendix Table S5
+M,DQ380184,N,Human       Mauritania                   Selibaby,1987,NCBI,Appendix Table S5
+M,DQ380185,N,Human       Mauritania                   Kiffa,1987,NCBI,Appendix Table S5
+M,DQ380186,N,Human       Mauritania                   Keur Macene,1987,NCBI,Appendix Table S5
+M,DQ380187,N,Mosquito    Burkina Faso                 Fada-Ngourma,1983,NCBI,Appendix Table S5
+M,DQ380188,L,Cow         Zimbabwe                     Salisbury,1970,NCBI,Appendix Table S5
+M,DQ380189,L,Human       South Africa                 Randfontein,1975,NCBI,Appendix Table S5
+M,DQ380190,L,Cow         Kenya                        Kiambu,1965,NCBI,Appendix Table S5
+M,DQ380191,K,Human       Uganda                       Entebbe,1944,NCBI,Appendix Table S5
+M,DQ380194,K,Cow         Zimbabwe                     Salisbury,1974,NCBI,Appendix Table S5
+M,DQ380195,O,Sheep       South Africa                 Boshof,1951,NCBI,Appendix Table S5
+M,DQ380196,C,Human       Kenya                        Garissa,1998,NCBI,Appendix Table S5
+M,DQ380197,C,Human       Saudi Arabia                 Jizan,2000,NCBI,Appendix Table S5
+M,DQ380198,C,Mosquito    Kenya                        Ruiru,1983,NCBI,Appendix Table S5
+M,DQ380199,A,Mosquito    Egypt                        Sharqiya,1977,NCBI,Appendix Table S5
+M,DQ380200,A,Human       Egypt                        Sharqiya,1977,NCBI,Appendix Table S5
+M,DQ380201,A,Mosquito    Egypt                        Sharqiya,1977,NCBI,Appendix Table S5
+M,DQ380203,A,Human       Egypt                        Gharbiya,1978,NCBI,Appendix Table S5
+M,DQ380204,A,Mosquito    Egypt                        Sharqiya,1978,NCBI,Appendix Table S5
+M,DQ380205,A,Sheep       Egypt                        Gharbiya,1979,NCBI,Appendix Table S5
+M,DQ380207,A,Cow         Egypt                        Asyut,1978,NCBI,Appendix Table S5
+M,DQ380209,A,Cow         Zimbabwe                     Beatrice,1974,NCBI,Appendix Table S5
+M,DQ380210,A,Cow         Madagascar                   Moramanga,1979,NCBI,Appendix Table S5
+M,DQ380211,E,Human       Central African Republic     Ombella Mpoko,1973,NCBI,Appendix Table S5
+M,DQ380214,E,Cow         Zimbabwe                     Salisbury,1978,NCBI,Appendix Table S5
+M,DQ380215,G,Bat         Guinea                       Macenta,1981,NCBI,Appendix Table S5
+M,DQ380216,G,Bat         Guinea                       Macenta,1984,NCBI,Appendix Table S5
+M,DQ380217,G,Human       Central African Republic     Bangui,1969,NCBI,Appendix Table S5
+M,DQ380218,G,Human       Central African Republic     Mbaiki,1985,NCBI,Appendix Table S5
+M,DQ380219,G,Human       Central African Republic     Bangui,1985,NCBI,Appendix Table S5
+M,DQ380220,G,Cow         Zimbabwe                     Sinoia,1978,NCBI,Appendix Table S5
+M,DQ380221,D,Human       Central African Republic     Ombella Mpoko,1973,NCBI,Appendix Table S5
+M,DQ380222,J,Cow         Zimbabwe                     Sinoia,1974,NCBI,Appendix Table S5
+M,EF460404,C,Mosquito    Kenya                        Garissa,2007,NCBI,Appendix Table S5
+M,EF467177,C,Mosquito    Kenya                        Kilifi,2007,NCBI,Appendix Table S5
+M,EF467178,C,Mosquito    Kenya                        Garissa,2006,NCBI,Appendix Table S5
+M,EU574031,C,Cow         Kenya                        Kiambu,2007,NCBI,Appendix Table S5
+M,EU574032,C,Cow         Kenya                        Nairobi,2007,NCBI,Appendix Table S5
+M,EU574034,C,Cow         Kenya                        Embu,2007,NCBI,Appendix Table S5
+M,EU574035,C,Cow         Kenya                        Thika,2007,NCBI,Appendix Table S5
+M,EU574036,C,Cow         Kenya                        Nakuru,2007,NCBI,Appendix Table S5
+M,EU574037,C,Cow        Kenya          Meru Central,2007,NCBI,Appendix Table S5
+M,EU574039,C,Cow        Kenya          Nairobi,2007,NCBI,Appendix Table S5
+M,EU574040,C,Goat       Kenya          Garissa,2006,NCBI,Appendix Table S5
+M,EU574041,C,Goat       Kenya          Garissa,2006,NCBI,Appendix Table S5
+M,EU574042,C,Cow        Kenya          Meru South,2007,NCBI,Appendix Table S5
+M,EU574043,C,Cow        Kenya          Mombassa,2007,NCBI,Appendix Table S5
+M,EU574044,C,Cow        Kenya          Muranga,2007,NCBI,Appendix Table S5
+M,EU574046,C,Cow        Kenya          Meru South,2007,NCBI,Appendix Table S5
+M,EU574047,C,Cow        Kenya          Thika,2007,NCBI,Appendix Table S5
+M,EU574055,C,Cow        Kenya          Garissa,2007,NCBI,Appendix Table S5
+M,EU574056,C,Cow        Kenya          Maragua,2007,NCBI,Appendix Table S5
+M,HE687303,C,Human      Mayotte        Bandraboua,2008,NCBI,Appendix Table S5
+M,HE687306,C,Human      Mayotte        Sada,2008,NCBI,Appendix Table S5
+M,HM586964,C,Human      Kenya          Garissa,2006,NCBI,Appendix Table S5
+M,HM586965,C,Human      Kenya          Garissa,2006,NCBI,Appendix Table S5
+M,HM586966,C,Human      Kenya          Kilifi,2007,NCBI,Appendix Table S5
+M,HM586967,C,Human      Kenya          Malindi,2007,NCBI,Appendix Table S5
+M,HM586968,C,Human      Kenya          Baringo,2007,NCBI,Appendix Table S5
+M,HM586969,C,Human      Kenya          Kiserian,2007,NCBI,Appendix Table S5
+M,HM586970,C,Human      Tanzania       Tanga,2007,NCBI,Appendix Table S5
+M,HM586971,C,Human      Tanzania       Dodoma,2007,NCBI,Appendix Table S5
+M,HM586972,C,Mosquito   Kenya          Garissa,2006,NCBI,Appendix Table S5
+M,HM586973,C,Mosquito   Kenya          Kilifi,2007,NCBI,Appendix Table S5
+M,HQ009512,C,Cow        Madagascar     Antsirabe,2008,NCBI,Appendix Table S5
+M,JF311377,C,Human      Madagascar     Taolagnaro,2008,NCBI,Appendix Table S5
+M,JF311378,C,Human      Madagascar     Anjozorobe,2008,NCBI,Appendix Table S5
+M,JF311379,C,Human      Madagascar     Ankazobe,2008,NCBI,Appendix Table S5
+M,JF311380,C,Human      Madagascar     Manjakandriana,2008,NCBI,Appendix Table S5
+M,JF311381,C,Human      Madagascar     Antananarivo,1991,NCBI,Appendix Table S5
+M,JF311382,C,Cow        Madagascar     Antananarivo,1991,NCBI,Appendix Table S5
+M,JF311383,C,Cow        Madagascar     Miarinarivo,2008,NCBI,Appendix Table S5
+M,JF311384,C,Cow        Madagascar     Antsirabe,2008,NCBI,Appendix Table S5
+M,JF311385,C,Cow        Madagascar     Manjakandriana,2008,NCBI,Appendix Table S5
+M,JF326191,C,Mosquito   Kenya          Garissa,2007,NCBI,Appendix Table S5
+M,JF326192,C,Mosquito   Kenya          Garissa,2006,NCBI,Appendix Table S5
+M,JF326193,C,Mosquito   Kenya          Garissa,2006,NCBI,Appendix Table S5
+M,JF326194,C,Human      Tanzania       Dodoma,2007,NCBI,Appendix Table S5
+M,JF326195,C,Human      Tanzania       Dodoma,2007,NCBI,Appendix Table S5
+M,JF784387,L,Sheep      South Africa   Free State,1974,NCBI,Appendix Table S5
+M,JQ820487,C,Human      Sudan          Gezira,2010,NCBI,Appendix Table S5
+M,JQ820488,C,Human      Sudan          Gezira,2010,NCBI,Appendix Table S5
+M,KX096942,C,Mosquito   Saudi Arabia   Aseer,2001,NCBI,Appendix Table S5
+M,KX944840,C,Buffalo    South Africa   Hoedspruit,2008,NCBI,Appendix Table S5
+M,KX944841,C,Buffalo    South Africa   Mbombela,2008,NCBI,Appendix Table S5
+M,KX944842,C,Cow        South Africa   Bela-Bela,2008,NCBI,Appendix Table S5
+M,KY126690,H,Human      South Africa   Northern cape,2010,NCBI,Appendix Table S5
+M,KY126691,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,KY126692,H,Human      South Africa   Northern cape,2010,NCBI,Appendix Table S5
+M,KY126694,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,KY126695,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,KY126696,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,KY126697,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,KY126698,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,KY126699,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,KY126700,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,KY126701,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S5
+M,KY126702,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S5
+M,KY126705,C,Buffalo    South Africa   Mpumalanga,2008,NCBI,Appendix Table S5
+M,KY126708,C,Cow        South Africa   Northern cape,2009,NCBI,Appendix Table S5
+M,KY126709,H,Human      South Africa   Eastern cape,2009,NCBI,Appendix Table S5
+M,KY126710,I,Mosquito   South Africa   Free State,1955,NCBI,Appendix Table S5
+M,KY126711,I,Mosquito   South Africa   Free State,1956,NCBI,Appendix Table S5
+M,KY126712,L,Mosquito   South Africa   Standerton,1971,NCBI,Appendix Table S5
+M,KY126713,F,Mosquito   South Africa   Natal,1981,NCBI,Appendix Table S5
+M,KY126714,C,Buffalo    South Africa   Limpopo,1999,NCBI,Appendix Table S5
+M,MG659733,M,Mosquito   South Africa   Free State,1955,NCBI,Appendix Table S5
+M,MG659734,H,Human      South Africa   Northern cape,2010,NCBI,Appendix Table S5
+M,MG659735,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659736,H,Human      South Africa   Northern cape,2010,NCBI,Appendix Table S5
+M,MG659737,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659738,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659739,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659740,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659741,H,Human      South Africa   Northern cape,2010,NCBI,Appendix Table S5
+M,MG659742,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659743,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659744,H,Human      South Africa   Eastern cape,2010,NCBI,Appendix Table S5
+M,MG659745,H,Human      South Africa   Eastern cape,2010,NCBI,Appendix Table S5
+M,MG659747,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659748,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659749,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659750,H,Human      South Africa   Eastern cape,2010,NCBI,Appendix Table S5
+M,MG659752,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659754,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659755,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659756,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659757,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659758,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659759,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659760,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659761,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659762,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659763,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659764,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659765,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659768,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659769,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659770,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659771,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659772,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659773,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659774,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659775,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659776,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659777,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659778,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659779,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659781,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659782,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659783,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659784,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659785,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659786,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659787,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659788,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659789,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659790,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659791,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659794,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659795,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659796,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659798,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659799,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659800,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659801,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659803,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S5
+M,MG659804,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S5
+M,MG659805,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S5
+M,MG659806,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S5
+M,MG659807,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S5
+M,MG659808,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S5
+M,MG659810,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S5
+M,MG659811,H,Human      Namibia        Caprivi,2011,NCBI,Appendix Table S5
+M,MG659812,K,Cow        Kenya          Makueni,1962,NCBI,Appendix Table S5
+M,MG659813,B,Sheep      Kenya          Mombasa,1972,NCBI,Appendix Table S5
+M,MG659814,C,Human      Zimbabwe       Gatooma,1976,NCBI,Appendix Table S5
+M,MG659815,C,Sheep      Zimbabwe       Sinoia,1978,NCBI,Appendix Table S5
+M,MG659816,C,Cow        Zimbabwe       Salisbury,1978,NCBI,Appendix Table S5
+M,MG659818,N,Human      Senegal        Kedougou,1975,NCBI,Appendix Table S5
+M,MT561460,H,Sheep      Namibia        Karasburg,2010,NCBI,Appendix Table S5
+M,NC_014396,A,Human      Egypt          Sharqiya,1977,NCBI,Appendix Table S5
+M,ON060820,C,Human      Uganda         Kampala,2018,NCBI,Appendix Table S5
+M,OQ440143,L,Mosquito   Uganda         Lunyo,1955,NCBI,Appendix Table S5
+M,OR780618,C,Cow        Burundi        Ruyaga,2022,Study,Appendix Table S5
+M,OR780619,C,Cow        Burundi        Ngozi,2022,Study,Appendix Table S5
+M,OR780620,C,Cow        Burundi        Kobero,2022,Study,Appendix Table S5
+M,OR780621,C,Cow        Burundi        Kobero,2022,Study,Appendix Table S5
+M,OR780622,C,Cow        Burundi        Kobero,2022,Study,Appendix Table S5
+M,OR780623,C,Cow        Burundi        Kobero,2022,Study,Appendix Table S5
+M,OR780624,C,Cow        Burundi        Ngozi,2022,Study,Appendix Table S5
+M,PP746342,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S5
+M,PP746343,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S5
+M,PP746344,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S5
+M,PP746345,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S5
+M,PP746346,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S5
+M,PP746347,C,Cow        Rwanda         Kamonyi,2022,Study,Appendix Table S5
+M,PP746348,C,Cow        Rwanda         Nyaruguru,2022,Study,Appendix Table S5
+M,PP746349,C,Cow        Rwanda         Nyanza,2022,Study,Appendix Table S5
+M,PP746350,C,Cow        Rwanda         Kamonyi,2022,Study,Appendix Table S5
+M,PP746351,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S5
+M,PP746352,C,Cow        Rwanda         Muhanga,2022,Study,Appendix Table S5
+M,PP746353,C,Cow        Rwanda         Muhanga,2022,Study,Appendix Table S5
+M,PP746354,C,Cow        Rwanda         Rusizi,2022,Study,Appendix Table S5
+M,PP746355,C,Cow        Rwanda         Nyamasheke,2022,Study,Appendix Table S5
+M,PP746358,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S5
+M,PP746360,C,Cow        Rwanda         Muhanga,2022,Study,Appendix Table S5
+M,PP746361,C,Cow        Rwanda         Muhanga,2022,Study,Appendix Table S5
+M,PP746362,C,Cow        Rwanda         Kamonyi,2022,Study,Appendix Table S5
+M,PP746364,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S5
+M,PP746365,C,Cow        Rwanda         Kamonyi,2022,Study,Appendix Table S5
+M,PP746366,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S5
+M,PP746368,C,Cow        Rwanda         Gicumbi,2022,Study,Appendix Table S5
+M,PP746369,C,Cow        Rwanda         Kamonyi,2022,Study,Appendix Table S5
+M,PP746371,C,Sheep      Rwanda         Muhanga,2022,Study,Appendix Table S5
+M,PP746372,C,Cow        Rwanda         Muhanga,2022,Study,Appendix Table S5
+M,PP746373,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S5
+M,PP746374,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S5
+M,PP746375,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S5
+M,PP746376,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S5
+M,PP746378,C,Cow        Rwanda         Nyarugenge,2022,Study,Appendix Table S5
+M,PP746418,C,Human      Kenya          Wajir,2018,Study,Appendix Table S5
+M,PP746420,C,Human      Kenya          Kilifi,2007,Study,Appendix Table S5
+M,PP746428,C,Cow        Kenya          Marsabit,2018,Study,Appendix Table S5
+M,PP746429,C,Human      Kenya          Baringo,2007,Study,Appendix Table S5
+M,PP746430,C,Human      Kenya          Baringo,2007,Study,Appendix Table S5
+M,PP746431,C,Human       Kenya                        Kilifi,2007,Study,Appendix Table S5
+M,PP746439,C,Human       Kenya                        Baringo,2007,Study,Appendix Table S5
+M,PP746441,C,Human       Kenya                        Baringo,2007,Study,Appendix Table S5
+M,PP746453,C,Human       Kenya                        Isiolo,2020,Study,Appendix Table S5
+M,PP746456,C,Human       Kenya                        Nairobi,2007,Study,Appendix Table S5
+M,PP746458,C,Human       Kenya                        Nyandarua,2019,Study,Appendix Table S5
+M,PP746460,C,Human       Kenya                        Isiolo,2020,Study,Appendix Table S5
+M,PP747234,C,Cow         Kenya                        Wajir,2018,Study,Appendix Table S5
+M,PP747235,C,Cow         Kenya                        Kiambu,2021,Study,Appendix Table S5
+M,PP747236,C,Cow         Rwanda                       Ngoma,2018,Study,Appendix Table S5
+M,PP747238,C,Cow         Rwanda                       Rulindo,2018,Study,Appendix Table S5
+S,DQ380143,A,Cow          Zimbabwe                     Beatrice,1974,NCBI,Appendix Table S6
+S,DQ380144,A,Cow          Madagascar                   Moramanga,1979,NCBI,Appendix Table S6
+S,DQ380145,A,Sheep        Egypt                        Gharbiya,1979,NCBI,Appendix Table S6
+S,DQ380146,A,Mosquito     Egypt                        Sharqiya,1978,NCBI,Appendix Table S6
+S,DQ380147,A,Mosquito     Egypt                        Sharqiya,1977,NCBI,Appendix Table S6
+S,DQ380150,A,Mosquito     Egypt                        Sharqiya,1977,NCBI,Appendix Table S6
+S,DQ380152,A,Cow          Egypt                        Asyut,1978,NCBI,Appendix Table S6
+S,DQ380153,A,Human        Egypt                        Gharbiya,1978,NCBI,Appendix Table S6
+S,DQ380155,K,Sheep        Kenya                        Kabete,1951,NCBI,Appendix Table S6
+S,DQ380156,K,Human        Uganda                       Entebbe,1944,NCBI,Appendix Table S6
+S,DQ380158,O,Sheep        South Africa                 Boshof,1951,NCBI,Appendix Table S6
+S,DQ380159,K,Cow          Zimbabwe                     Salisbury,1974,NCBI,Appendix Table S6
+S,DQ380160,G,Human        Central African Republic     Bangui,1985,NCBI,Appendix Table S6
+S,DQ380161,G,Human        Central African Republic     Mbaiki,1985,NCBI,Appendix Table S6
+S,DQ380162,E,Human        Central African Republic     Ombella Mpoko,1973,NCBI,Appendix Table S6
+S,DQ380164,E,Cow          Zimbabwe                     Salisbury,1978,NCBI,Appendix Table S6
+S,DQ380165,G,Bat          Guinea                       Macenta,1981,NCBI,Appendix Table S6
+S,DQ380167,G,Human        Central African Republic     Bangui,1969,NCBI,Appendix Table S6
+S,DQ380168,G,Cow          Zimbabwe                     Sinoia,1978,NCBI,Appendix Table S6
+S,DQ380169,C,Human        Kenya                        Garissa,1998,NCBI,Appendix Table S6
+S,DQ380170,C,Human        Saudi Arabia                 Jizan,2000,NCBI,Appendix Table S6
+S,DQ380171,C,Mosquito     Kenya                        Ruiru,1983,NCBI,Appendix Table S6
+S,DQ380172,D,Human        Central African Republic     Ombella Mpoko,1973,NCBI,Appendix Table S6
+S,DQ380173,J,Cow          Zimbabwe                     Sinoia,1974,NCBI,Appendix Table S6
+S,DQ380174,L,Cow          Zimbabwe                     Salisbury,1970,NCBI,Appendix Table S6
+S,DQ380175,L,Human        South Africa                 Randfontein,1975,NCBI,Appendix Table S6
+S,DQ380176,L,Cow          Kenya                        Kiambu,1965,NCBI,Appendix Table S6
+S,DQ380177,N,Human        Mauritania                   Kiffa,1987,NCBI,Appendix Table S6
+S,DQ380179,N,Human        Mauritania                   Ayoun el Atrous,1987,NCBI,Appendix Table S6
+S,DQ380180,N,Human        Mauritania                   Keur Macene,1987,NCBI,Appendix Table S6
+S,DQ380181,N,Mosquito     Burkina Faso                 Fada-Ngourma,1983,NCBI,Appendix Table S6
+S,EU312106,C,Cow          Madagascar                   Ivato,1991,NCBI,Appendix Table S6
+S,EU312107,C,Cow          Madagascar                   Tanjombato,1991,NCBI,Appendix Table S6
+S,EU312108,C,Cow          Madagascar                   Tanjombato,1991,NCBI,Appendix Table S6
+S,EU312121,M,Mosquito     Uganda                       Lunyo,1955,NCBI,Appendix Table S6
+S,EU312138,A,Human        Egypt                        Sharqiya,1977,NCBI,Appendix Table S6
+S,EU574057,C,Cow        Kenya          Kiambu,2007,NCBI,Appendix Table S6
+S,EU574058,C,Cow        Kenya          Nairobi,2007,NCBI,Appendix Table S6
+S,EU574059,C,Sheep      Kenya          Baringo,2007,NCBI,Appendix Table S6
+S,EU574060,C,Cow        Kenya          Embu,2007,NCBI,Appendix Table S6
+S,EU574061,C,Buffalo    Kenya          Garissa,2007,NCBI,Appendix Table S6
+S,EU574066,C,Cow        Kenya          Nairobi,2007,NCBI,Appendix Table S6
+S,EU574067,C,Sheep      Kenya          Nairobi,2007,NCBI,Appendix Table S6
+S,EU574070,C,Cow        Kenya          Nairobi,2007,NCBI,Appendix Table S6
+S,EU574071,C,Cow        Kenya          Mombassa,2007,NCBI,Appendix Table S6
+S,EU574072,C,Cow        Kenya          Muranga,2007,NCBI,Appendix Table S6
+S,EU574074,C,Cow        Kenya          Meru South,2007,NCBI,Appendix Table S6
+S,EU574076,C,Cow        Kenya          Nyeri,2007,NCBI,Appendix Table S6
+S,EU574081,C,Cow        Kenya          Maragua,2007,NCBI,Appendix Table S6
+S,EU574085,C,Cow        Kenya          Maragua,2007,NCBI,Appendix Table S6
+S,EU574087,C,Cow        Kenya          Maragua,2007,NCBI,Appendix Table S6
+S,EU709747,C,Human      South Africa   Phalaborwa,2008,NCBI,Appendix Table S6
+S,HE687302,C,Human      Mayotte        Bandraboua,2008,NCBI,Appendix Table S6
+S,HE687307,C,Human      Mayotte        Sada,2008,NCBI,Appendix Table S6
+S,HM586975,C,Human      Kenya          Garissa,2006,NCBI,Appendix Table S6
+S,HM586976,C,Human      Kenya          Garissa,2006,NCBI,Appendix Table S6
+S,HM586977,C,Human      Kenya          Kilifi,2007,NCBI,Appendix Table S6
+S,HM586978,C,Human      Kenya          Malindi,2007,NCBI,Appendix Table S6
+S,HM586979,C,Human      Kenya          Baringo,2007,NCBI,Appendix Table S6
+S,HM586980,C,Human      Kenya          Kiserian,2007,NCBI,Appendix Table S6
+S,HM586981,C,Human      Tanzania       Tanga,2007,NCBI,Appendix Table S6
+S,HM586982,C,Human      Tanzania       Dodoma,2007,NCBI,Appendix Table S6
+S,HM586983,C,Mosquito   Kenya          Garissa,2006,NCBI,Appendix Table S6
+S,HM586984,C,Mosquito   Kenya          Kilifi,2007,NCBI,Appendix Table S6
+S,JF311386,C,Human      Madagascar     Taolagnaro,2008,NCBI,Appendix Table S6
+S,JF311388,C,Human      Madagascar     Ankazobe,2008,NCBI,Appendix Table S6
+S,JF311390,C,Human      Madagascar     Antananarivo,1991,NCBI,Appendix Table S6
+S,JF311391,C,Cow        Madagascar     Antananarivo,1991,NCBI,Appendix Table S6
+S,JF311392,C,Cow        Madagascar     Miarinarivo,2008,NCBI,Appendix Table S6
+S,JF311393,C,Cow        Madagascar     Antsirabe,2008,NCBI,Appendix Table S6
+S,JF326198,C,Mosquito   Kenya          Garissa,2007,NCBI,Appendix Table S6
+S,JF326199,C,Mosquito   Kenya          Garissa,2006,NCBI,Appendix Table S6
+S,JF326200,C,Mosquito   Kenya          Garissa,2006,NCBI,Appendix Table S6
+S,JF326201,C,Mosquito   Kenya          Garissa,2006,NCBI,Appendix Table S6
+S,JF326203,C,Human      Tanzania       Dodoma,2007,NCBI,Appendix Table S6
+S,JF784388,L,Sheep      South Africa   Free State,1974,NCBI,Appendix Table S6
+S,JQ820472,C,Human      Sudan          White Nile,2007,NCBI,Appendix Table S6
+S,JQ820473,C,Human      Sudan          Gezira,2010,NCBI,Appendix Table S6
+S,JQ820474,C,Human      Sudan          Gezira,2010,NCBI,Appendix Table S6
+S,JQ820475,C,Human      Sudan          Gezira,2010,NCBI,Appendix Table S6
+S,JQ820476,C,Human      Sudan          Gezira,2010,NCBI,Appendix Table S6
+S,JQ820477,C,Human      Sudan          Gezira,2010,NCBI,Appendix Table S6
+S,JQ820478,C,Human      Sudan          Khartoum,2007,NCBI,Appendix Table S6
+S,JQ820481,C,Human      Sudan          Gezira,2010,NCBI,Appendix Table S6
+S,JQ820482,C,Human      Sudan          Khartoum,2007,NCBI,Appendix Table S6
+S,JQ840746,C,Human      Sudan          White Nile,2007,NCBI,Appendix Table S6
+S,KM210508,K,Camel      Mauritania     Aoujeft,2010,NCBI,Appendix Table S6
+S,KU978774,C,Human      Kenya          Garissa,1998,NCBI,Appendix Table S6
+S,KX096940,C,Mosquito   Kenya          Garissa,2006,NCBI,Appendix Table S6
+S,KX096943,C,Mosquito   Saudi Arabia   Aseer,2001,NCBI,Appendix Table S6
+S,KX944803,H,Cow        South Africa   Sterkfontein,2010,NCBI,Appendix Table S6
+S,KX944804,H,Cow        South Africa   Groenhof,2009,NCBI,Appendix Table S6
+S,KX944805,H,Sheep      South Africa   Bultfontein,2010,NCBI,Appendix Table S6
+S,KX944806,H,Sheep      South Africa   Bultfontein,2010,NCBI,Appendix Table S6
+S,KX944807,O,Mosquito   South Africa   Free State,1955,NCBI,Appendix Table S6
+S,KX944808,L,Cow        South Africa   Natal,1975,NCBI,Appendix Table S6
+S,KX944809,H,Sheep      South Africa   Heldefontein,2010,NCBI,Appendix Table S6
+S,KX944811,H,Sheep      South Africa   Upington,2009,NCBI,Appendix Table S6
+S,KX944813,H,Sheep      South Africa   Bultfontein,2010,NCBI,Appendix Table S6
+S,KX944814,H,Cow        South Africa   Upington,2009,NCBI,Appendix Table S6
+S,KX944815,H,Cow        South Africa   Pretoria,2010,NCBI,Appendix Table S6
+S,KX944816,H,Sheep      South Africa   Middelburg,2010,NCBI,Appendix Table S6
+S,KX944817,C,Buffalo    South Africa   Hoedspruit,2008,NCBI,Appendix Table S6
+S,KX944818,C,Buffalo    South Africa   Mbombela,2008,NCBI,Appendix Table S6
+S,KX944821,L,Human      South Africa   Eshowe,1974,NCBI,Appendix Table S6
+S,KX944822,C,Cow        South Africa   Modderfontein,2009,NCBI,Appendix Table S6
+S,KX944823,C,Cow        South Africa   Centurion,2008,NCBI,Appendix Table S6
+S,KX944824,C,Cow        South Africa   Centurion,2008,NCBI,Appendix Table S6
+S,KX944825,C,Cow        South Africa   Centurion,2008,NCBI,Appendix Table S6
+S,KY196487,H,Human      South Africa   Northern cape,2010,NCBI,Appendix Table S6
+S,KY196488,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,KY196489,H,Human      South Africa   Northern cape,2010,NCBI,Appendix Table S6
+S,KY196491,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,KY196492,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,KY196493,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,KY196494,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,KY196495,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,KY196496,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,KY196497,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,KY196498,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S6
+S,KY196499,H,Human      South Africa   Eastern cape,2011,NCBI,Appendix Table S6
+S,KY196500,H,Human      Namibia        Caprivi,2004,NCBI,Appendix Table S6
+S,KY196501,C,Buffalo    South Africa   Mpumalanga,2008,NCBI,Appendix Table S6
+S,KY196502,C,Buffalo    South Africa   Mpumalanga,2008,NCBI,Appendix Table S6
+S,KY196503,C,Cow        South Africa   Bela-Bela,2008,NCBI,Appendix Table S6
+S,KY196505,C,Cow        South Africa   Northern cape,2009,NCBI,Appendix Table S6
+S,KY196506,H,Human      South Africa   Eastern cape,2009,NCBI,Appendix Table S6
+S,KY196507,I,Mosquito   South Africa   Free State,1955,NCBI,Appendix Table S6
+S,KY196508,I,Mosquito   South Africa   Free State,1956,NCBI,Appendix Table S6
+S,KY196509,L,Mosquito   South Africa   Standerton,1971,NCBI,Appendix Table S6
+S,KY196510,F,Mosquito   South Africa   Natal,1981,NCBI,Appendix Table S6
+S,KY196511,C,Buffalo    South Africa   Limpopo,1999,NCBI,Appendix Table S6
+S,KY366328,A,Human      Mauritania     Maghta Lahjar,2015,NCBI,Appendix Table S6
+S,MG659905,M,Mosquito   South Africa   Free State,1955,NCBI,Appendix Table S6
+S,MG659906,H,Human      South Africa   Northern cape,2010,NCBI,Appendix Table S6
+S,MG659907,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659910,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659914,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659917,H,Human      South Africa   Eastern cape,2010,NCBI,Appendix Table S6
+S,MG659920,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659924,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659926,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659928,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659930,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659931,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659933,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659934,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659936,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659946,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659947,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659951,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659953,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659954,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659955,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659956,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659958,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659962,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659963,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659964,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659965,H,Human      South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659966,H,Human       South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659968,H,Human       South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659970,H,Human       South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659971,H,Human       South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659973,H,Human       South Africa   Free state,2010,NCBI,Appendix Table S6
+S,MG659977,H,Human       South Africa   Eastern cape,2011,NCBI,Appendix Table S6
+S,MG659981,H,Human       South Africa   Eastern cape,2011,NCBI,Appendix Table S6
+S,MG659982,H,Human       South Africa   Eastern cape,2011,NCBI,Appendix Table S6
+S,MG659984,K,Cow         Kenya          Makueni,1962,NCBI,Appendix Table S6
+S,MG659985,B,Sheep       Kenya          Mombasa,1972,NCBI,Appendix Table S6
+S,MG659986,C,Human       Zimbabwe       Gatooma,1976,NCBI,Appendix Table S6
+S,MG659987,C,Sheep       Zimbabwe       Sinoia,1978,NCBI,Appendix Table S6
+S,MG659988,C,Cow         Zimbabwe       Salisbury,1978,NCBI,Appendix Table S6
+S,MG659989,M,Mosquito    Uganda         Lunyo,1955,NCBI,Appendix Table S6
+S,MG659990,N,Human       Senegal        Kedougou,1975,NCBI,Appendix Table S6
+S,MG953424,C,Human       Uganda         Kabale,2016,NCBI,Appendix Table S6
+S,MG953425,C,Human       Uganda         Kamuganguzi,2016,NCBI,Appendix Table S6
+S,MG953426,C,Human       Uganda         Kabale,2016,NCBI,Appendix Table S6
+S,MG972974,C,Human       Uganda         Mityana,2017,NCBI,Appendix Table S6
+S,MG972977,C,Human       Uganda         Kiboga,2017,NCBI,Appendix Table S6
+S,MG972980,C,Human       Uganda         Sembabule,2017,NCBI,Appendix Table S6
+S,MT561459,H,Sheep       Namibia        Karasburg,2010,NCBI,Appendix Table S6
+S,MT561462,C,Springbok   Namibia        Oshikoto,2011,NCBI,Appendix Table S6
+S,NC_014395,A,Human       Egypt          Sharqiya,1977,NCBI,Appendix Table S6
+S,OM744370,C,Cow         Kenya          Kiambu,2021,NCBI,Appendix Table S6
+S,OM744371,C,Cow         Kenya          Kiambu,2021,NCBI,Appendix Table S6
+S,ON060771,C,Human       Uganda         Kampala,2019,NCBI,Appendix Table S6
+S,ON060774,C,Human       Uganda         Kampala,2019,NCBI,Appendix Table S6
+S,ON060786,K,Human       Uganda         Kampala,2019,NCBI,Appendix Table S6
+S,ON060792,C,Human       Uganda         Kampala,2018,NCBI,Appendix Table S6
+S,ON060798,C,Human       Uganda         Kampala,2018,NCBI,Appendix Table S6
+S,ON060801,C,Human       Uganda         Kampala,2018,NCBI,Appendix Table S6
+S,ON060807,C,Human       Uganda         Kampala,2018,NCBI,Appendix Table S6
+S,ON060810,C,Human       Uganda         Kampala,2018,NCBI,Appendix Table S6
+S,ON060812,C,Human       Uganda         Kampala,2018,NCBI,Appendix Table S6
+S,ON060821,C,Human       Uganda         Kampala,2018,NCBI,Appendix Table S6
+S,ON060824,C,Human       Uganda         Kampala,2020,NCBI,Appendix Table S6
+S,ON060827,C,Human       Uganda         Kampala,2020,NCBI,Appendix Table S6
+S,ON060830,C,Human       Uganda         Kampala,2020,NCBI,Appendix Table S6
+S,ON060833,C,Human       Uganda         Kampala,2020,NCBI,Appendix Table S6
+S,ON060835,C,Human       Uganda         Kampala,2020,NCBI,Appendix Table S6
+S,ON060838,C,Human       Uganda         Kampala,2020,NCBI,Appendix Table S6
+S,OR780613,C,Cow         Burundi        Ruyaga,2022,Study,Appendix Table S6
+S,OR780614,C,Cow         Burundi        Ngozi,2022,Study,Appendix Table S6
+S,OR780615,C,Cow         Burundi        Kobero,2022,Study,Appendix Table S6
+S,OR780617,C,Cow         Burundi        Kobero,2022,Study,Appendix Table S6
+S,PP746379,C,Cow         Rwanda         Nyarugenge,2022,Study,Appendix Table S6
+S,PP746380,C,Cow         Rwanda         Gicumbi,2022,Study,Appendix Table S6
+S,PP746381,C,Cow         Rwanda         Gicumbi,2022,Study,Appendix Table S6
+S,PP746382,C,Cow         Rwanda         Gicumbi,2022,Study,Appendix Table S6
+S,PP746383,C,Cow         Rwanda         Gicumbi,2022,Study,Appendix Table S6
+S,PP746384,C,Cow         Rwanda         Kamonyi,2022,Study,Appendix Table S6
+S,PP746386,C,Cow         Rwanda         Nyanza,2022,Study,Appendix Table S6
+S,PP746387,C,Cow         Rwanda         Kamonyi,2022,Study,Appendix Table S6
+S,PP746389,C,Cow         Rwanda         Muhanga,2022,Study,Appendix Table S6
+S,PP746392,C,Cow         Rwanda         Nyarugenge,2022,Study,Appendix Table S6
+S,PP746393,C,Cow         Rwanda         Nyamasheke,2022,Study,Appendix Table S6
+S,PP746395,C,Cow         Rwanda         Nyarugenge,2022,Study,Appendix Table S6
+S,PP746398,C,Cow         Rwanda         Muhanga,2022,Study,Appendix Table S6
+S,PP746399,C,Cow         Rwanda         Muhanga,2022,Study,Appendix Table S6
+S,PP746400,C,Cow         Rwanda         Kamonyi,2022,Study,Appendix Table S6
+S,PP746401,C,Cow         Rwanda                     Nyarugenge,2022,Study,Appendix Table S6
+S,PP746402,C,Cow         Rwanda                     Gicumbi,2022,Study,Appendix Table S6
+S,PP746404,C,Cow         Rwanda                     Nyarugenge,2022,Study,Appendix Table S6
+S,PP746407,C,Cow         Rwanda                     Nyarugenge,2022,Study,Appendix Table S6
+S,PP746408,C,Sheep       Rwanda                     Muhanga,2022,Study,Appendix Table S6
+S,PP746409,C,Cow         Rwanda                     Muhanga,2022,Study,Appendix Table S6
+S,PP746410,C,Cow         Rwanda                     Nyarugenge,2022,Study,Appendix Table S6
+S,PP746411,C,Cow         Rwanda                     Nyarugenge,2022,Study,Appendix Table S6
+S,PP746412,C,Cow         Rwanda                     Nyarugenge,2022,Study,Appendix Table S6
+S,PP746414,C,Cow         Rwanda                     Nyarugenge,2022,Study,Appendix Table S6
+S,PP746421,C,Human       Kenya                      Wajir,2018,Study,Appendix Table S6
+S,PP746432,C,Cow         Kenya                      Marsabit,2018,Study,Appendix Table S6
+S,PP746433,C,Human       Kenya                      Baringo,2007,Study,Appendix Table S6
+S,PP746434,C,Human       Kenya                      Baringo,2007,Study,Appendix Table S6
+S,PP746435,C,Human       Kenya                      Kilifi,2007,Study,Appendix Table S6
+S,PP746442,C,Human       Kenya                      Baringo,2007,Study,Appendix Table S6
+S,PP746444,C,Human       Kenya                      Baringo,2007,Study,Appendix Table S6
+S,PP746461,C,Human       Kenya                      Isiolo,2020,Study,Appendix Table S6
+S,PP746464,C,Human       Kenya                      Nairobi,2007,Study,Appendix Table S6
+S,PP746465,C,Human       Kenya                      Baringo,2007,Study,Appendix Table S6
+S,PP746466,C,Human       Kenya                      Nyandarua,2019,Study,Appendix Table S6
+S,PP746468,C,Human       Kenya                      Isiolo,2020,Study,Appendix Table S6
+S,PP747239,C,Cow         Kenya                      Wajir,2018,Study,Appendix Table S6
+S,PP747240,C,Cow         Kenya                      Kiambu,2021,Study,Appendix Table S6
+S,PP747241,C,Cow         Rwanda                     Ngoma,2018,Study,Appendix Table S6
+S,PP747243,C,Cow         Rwanda                     Rulindo,2018,Study,Appendix Table S6

@@ -1,0 +1,11 @@
+{
+  "input_reads": 5087832,
+  "host_mapped_reads": 4721317,
+  "host_unmapped_reads": 366515,
+  "host_percent": 92.79624405837299,
+  "library_preparation": "unknown",
+  "host_mapping": "minimap2 map-ont, any primary mapped read counted as host; supplementary excluded from counts",
+  "kraken_database": "k2_standard_08gb",
+  "kraken_confidence": 0,
+  "interpretation": "Exploratory classifications; not confirmed organism detection. Unknown library preparation limits negative interpretation."
+}

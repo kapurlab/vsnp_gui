@@ -1,0 +1,40 @@
+{
+  "sample": "JF784387",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:36",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "JF784387_R1.fastq.gz",
+    "r2": "JF784387_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "JF784387",
+  "kind": "genbank",
+  "header": "JF784387.1 Rift Valley fever virus strain 35/74 segment M, complete sequence.",
+  "sha256": "95f3b0ea4aacb61a8e78b83710e65b8c443a7296b1a746a55f623b7041fd6f7c",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "South Africa",
+    "year": "1974",
+    "host": "sheep",
+    "accession": "JF784387",
+    "isolate": "35/74"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

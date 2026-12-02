@@ -1,0 +1,40 @@
+{
+  "sample": "JF326193",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:36",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "JF326193_R1.fastq.gz",
+    "r2": "JF326193_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "JF326193",
+  "kind": "genbank",
+  "header": "JF326193.1 Rift Valley fever virus strain 2007000260 segment M, complete sequence.",
+  "sha256": "27b0000a531c4ffb38655ad955ee71747edd75c897ca5005afa42a682edf1852",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Kenya",
+    "year": "2006",
+    "host": "mosquito",
+    "accession": "JF326193",
+    "isolate": "2007000260"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

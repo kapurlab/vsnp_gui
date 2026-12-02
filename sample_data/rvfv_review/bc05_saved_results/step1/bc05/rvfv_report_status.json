@@ -1,0 +1,10 @@
+{
+  "inputs": {
+    "rvfv_gn_type.json": "a10573c64b81f34bd3dbeaded53e4a86e50485063549ad3ce7969a13500903b2",
+    "rvfv_consensus.json": "149af46fb1618fd6204dc72c3229f74da5da6e61cb426ec78f156372cf7d78ed"
+  },
+  "experimental": true,
+  "written": "2026-12-02T01:40:41.595206-05:00",
+  "html": true,
+  "pdf": true
+}

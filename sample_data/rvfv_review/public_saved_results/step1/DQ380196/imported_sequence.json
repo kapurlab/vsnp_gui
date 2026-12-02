@@ -1,0 +1,40 @@
+{
+  "sample": "DQ380196",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:35",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "DQ380196_R1.fastq.gz",
+    "r2": "DQ380196_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "DQ380196",
+  "kind": "genbank",
+  "header": "DQ380196.1 Rift Valley fever virus strain Kenya 9800523 segment M, complete sequence.",
+  "sha256": "eb7794b4b72d5e83b357f94c081170aeed637b0a5fb44e5465a63f97c5ea5a00",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Kenya",
+    "year": "1998",
+    "host": "Homo sapiens",
+    "accession": "DQ380196",
+    "isolate": "Kenya 9800523"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

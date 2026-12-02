@@ -1,0 +1,40 @@
+{
+  "sample": "PP746460",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:39",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 775,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3873,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "PP746460_R1.fastq.gz",
+    "r2": "PP746460_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "PP746460",
+  "kind": "genbank",
+  "header": "PP746460.1 Rift Valley fever virus strain SWA-ISI glycoprotein gene, complete cds.",
+  "sha256": "12434851202080f0356047b3e615cf4bf908e84db9abb6789022c29e7b194bc6",
+  "length": 3873,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Kenya",
+    "year": "2020",
+    "host": "Homo sapiens",
+    "accession": "PP746460",
+    "isolate": "SWA-ISI"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

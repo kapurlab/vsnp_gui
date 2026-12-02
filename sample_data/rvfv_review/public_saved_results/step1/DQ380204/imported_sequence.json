@@ -1,0 +1,40 @@
+{
+  "sample": "DQ380204",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:35",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "DQ380204_R1.fastq.gz",
+    "r2": "DQ380204_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "DQ380204",
+  "kind": "genbank",
+  "header": "DQ380204.1 Rift Valley fever virus strain ZM-657 segment M, complete sequence.",
+  "sha256": "3f47471d5cd87027f9df18d16b20699fd6792b1dcdf70a5face2a5cb9352905a",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Egypt",
+    "year": "1978",
+    "host": "mosquito",
+    "accession": "DQ380204",
+    "isolate": "ZM-657"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

@@ -1,0 +1,40 @@
+{
+  "sample": "PP746428",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:39",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 768,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3840,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "PP746428_R1.fastq.gz",
+    "r2": "PP746428_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "PP746428",
+  "kind": "genbank",
+  "header": "PP746428.1 Rift Valley fever virus strain CML3 glycoprotein gene, partial cds.",
+  "sha256": "fd95c044a0c7bbaa78212a01b5521c3a4a8f13bf46055e6867baef1fc5c668ad",
+  "length": 3840,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Kenya",
+    "year": "2018",
+    "host": "Bos taurus",
+    "accession": "PP746428",
+    "isolate": "CML3"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

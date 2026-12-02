@@ -1,0 +1,40 @@
+{
+  "sample": "HM586971",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:36",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "HM586971_R1.fastq.gz",
+    "r2": "HM586971_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "HM586971",
+  "kind": "genbank",
+  "header": "HM586971.1 Rift Valley fever virus strain TAN/Dod-002/07 glycoprotein gene, complete cds.",
+  "sha256": "4d50e1683e18b67e94a27f065d0704a44f9e5a43e38a0789095c5180fe31da06",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Tanzania",
+    "year": "2007",
+    "host": "",
+    "accession": "HM586971",
+    "isolate": "TAN/Dod-002/07"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

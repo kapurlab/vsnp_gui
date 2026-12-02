@@ -1,0 +1,98 @@
+{
+  "sample": "HM586967",
+  "reference": "RVFV_A_ZH-548",
+  "method": "reference-anchored per segment: vsnp3 substitutions, N below min_depth, no indels",
+  "min_depth": 10,
+  "alt_qual": 150,
+  "segments": [
+    {
+      "chrom": "NC_014397",
+      "length": 6404,
+      "n_count": 6404,
+      "called_percent": 0.0,
+      "substitutions": 0,
+      "ambiguous_to_n": 0,
+      "pileup_overrides": []
+    },
+    {
+      "chrom": "NC_014396",
+      "length": 3885,
+      "n_count": 90,
+      "called_percent": 97.68,
+      "substitutions": 127,
+      "ambiguous_to_n": 0,
+      "pileup_overrides": [
+        {
+          "pos": 3737,
+          "from": "T",
+          "to": "A",
+          "count": 35,
+          "depth": 35,
+          "in_vcf": false
+        },
+        {
+          "pos": 3738,
+          "from": "T",
+          "to": "A",
+          "count": 35,
+          "depth": 35,
+          "in_vcf": false
+        },
+        {
+          "pos": 3749,
+          "from": "C",
+          "to": "T",
+          "count": 35,
+          "depth": 35,
+          "in_vcf": false
+        },
+        {
+          "pos": 3758,
+          "from": "A",
+          "to": "T",
+          "count": 35,
+          "depth": 35,
+          "in_vcf": false
+        },
+        {
+          "pos": 3800,
+          "from": "T",
+          "to": "C",
+          "count": 22,
+          "depth": 22,
+          "in_vcf": false
+        },
+        {
+          "pos": 3801,
+          "from": "G",
+          "to": "A",
+          "count": 22,
+          "depth": 22,
+          "in_vcf": false
+        }
+      ]
+    },
+    {
+      "chrom": "NC_014395",
+      "length": 1690,
+      "n_count": 1690,
+      "called_percent": 0.0,
+      "substitutions": 0,
+      "ambiguous_to_n": 0,
+      "pileup_overrides": []
+    }
+  ],
+  "length": 11979,
+  "called_percent": 31.68,
+  "consensus": "HM586967_consensus.fasta",
+  "written": "2026-12-01T12:49:30",
+  "marker_chrom": "NC_014396",
+  "marker_start": 816,
+  "marker_end": 1305,
+  "marker_length": 490,
+  "marker_called": 490,
+  "marker_called_percent": 100.0,
+  "marker_fasta": "HM586967_Gn.fasta",
+  "marker_region": "Gn",
+  "marker_segment": "M"
+}

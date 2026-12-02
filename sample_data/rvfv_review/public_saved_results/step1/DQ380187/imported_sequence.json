@@ -1,0 +1,40 @@
+{
+  "sample": "DQ380187",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:35",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3884,
+    "masked_in_reads": 1,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "DQ380187_R1.fastq.gz",
+    "r2": "DQ380187_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "DQ380187",
+  "kind": "genbank",
+  "header": "DQ380187.1 Rift Valley fever virus strain ARD-38388 segment M, complete sequence.",
+  "sha256": "41d9a15ac37ab64df50a808d7b0a468200699a18bfcbf23d9d53207bcfb1f549",
+  "length": 3885,
+  "n_count": 1,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Burkina Faso",
+    "year": "1983",
+    "host": "Aedes cuminsi",
+    "accession": "DQ380187",
+    "isolate": "ARD-38388"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

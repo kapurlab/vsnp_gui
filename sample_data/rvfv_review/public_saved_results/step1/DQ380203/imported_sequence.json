@@ -1,0 +1,40 @@
+{
+  "sample": "DQ380203",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:35",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "DQ380203_R1.fastq.gz",
+    "r2": "DQ380203_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "DQ380203",
+  "kind": "genbank",
+  "header": "DQ380203.1 Rift Valley fever virus strain ZH-1776 segment M, complete sequence.",
+  "sha256": "fa6099aa632bd8fb7181e4a742f026b6e3047337d4f224ea4b60418e6b0646eb",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Egypt",
+    "year": "1978",
+    "host": "Homo sapiens",
+    "accession": "DQ380203",
+    "isolate": "ZH-1776"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

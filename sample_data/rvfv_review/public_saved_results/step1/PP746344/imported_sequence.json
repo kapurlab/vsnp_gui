@@ -1,0 +1,40 @@
+{
+  "sample": "PP746344",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:38",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 707,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3529,
+    "masked_in_reads": 5,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "PP746344_R1.fastq.gz",
+    "r2": "PP746344_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "PP746344",
+  "kind": "genbank",
+  "header": "PP746344.1 Rift Valley fever virus strain Rwanda2022P102 glycoprotein gene, partial cds.",
+  "sha256": "76702e72d96367cbae79c206eb5a2497bd1fe76483452a261fdd3f2663c17030",
+  "length": 3534,
+  "n_count": 5,
+  "called_percent": 99.9,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Rwanda",
+    "year": "2022",
+    "host": "Bos taurus",
+    "accession": "PP746344",
+    "isolate": "Rwanda2022P102"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

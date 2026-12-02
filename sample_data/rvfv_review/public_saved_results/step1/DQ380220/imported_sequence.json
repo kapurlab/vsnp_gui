@@ -1,0 +1,40 @@
+{
+  "sample": "DQ380220",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:35",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "DQ380220_R1.fastq.gz",
+    "r2": "DQ380220_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "DQ380220",
+  "kind": "genbank",
+  "header": "DQ380220.1 Rift Valley fever virus strain 1853/78 segment M, complete sequence.",
+  "sha256": "e9cfe88451f70689202d020addb149d2736d6b9e90b564d8f4e04402220773cb",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Zimbabwe",
+    "year": "1978",
+    "host": "bovine",
+    "accession": "DQ380220",
+    "isolate": "1853/78"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

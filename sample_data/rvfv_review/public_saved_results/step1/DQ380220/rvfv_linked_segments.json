@@ -1,0 +1,34 @@
+{
+  "M_accession": "DQ380220",
+  "isolate": "1853/78",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "DQ375424.1",
+      "published_lineage": "E",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "DQ380220.1",
+      "published_lineage": "G",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "DQ380168.1",
+      "published_lineage": "G",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "100.0",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": [
+    "Published segment lineage labels differ: L=E, M=G, S=G. This is an annotation discrepancy to review, not a reassortment call."
+  ]
+}

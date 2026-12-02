@@ -1,0 +1,32 @@
+{
+  "M_accession": "ON060820",
+  "isolate": "201902764_M|Uganda|2018",
+  "match_rule": "Exact normalized isolate/strain identifier with compatible country/year; full-date discrepancies retained",
+  "records": [
+    {
+      "segment": "L",
+      "accession_version": "",
+      "published_lineage": "",
+      "tree_status": "No matched paper record",
+      "called_reference_percent": "",
+      "match_status": "not_listed_with_matching_identifier"
+    },
+    {
+      "segment": "M",
+      "accession_version": "ON060820.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "99.9743",
+      "match_status": "M anchor"
+    },
+    {
+      "segment": "S",
+      "accession_version": "ON060821.1",
+      "published_lineage": "C",
+      "tree_status": "Included in segment tree",
+      "called_reference_percent": "99.3491",
+      "match_status": "matched_identifier"
+    }
+  ],
+  "notes": []
+}

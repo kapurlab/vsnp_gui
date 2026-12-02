@@ -1,0 +1,40 @@
+{
+  "sample": "HM586969",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:36",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "HM586969_R1.fastq.gz",
+    "r2": "HM586969_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "HM586969",
+  "kind": "genbank",
+  "header": "HM586969.1 Rift Valley fever virus strain KEN/Bar-035/07 glycoprotein gene, complete cds.",
+  "sha256": "a97531bb9c04a4f2467cf7f57754d44bcf0191e6220cedaf78202ee4f5cadb47",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Kenya",
+    "year": "2007",
+    "host": "",
+    "accession": "HM586969",
+    "isolate": "KEN/Bar-035/07"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

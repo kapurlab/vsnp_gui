@@ -1,0 +1,40 @@
+{
+  "sample": "MG659813",
+  "role": "sample",
+  "imported": "2026-12-01T12:40:38",
+  "mode": "stock",
+  "reads": "simulated",
+  "simulated_reads": {
+    "pairs": 777,
+    "read_length": 250,
+    "fragment": 400,
+    "depth": 100,
+    "covered_bases": 3885,
+    "masked_in_reads": 0,
+    "segments": 1,
+    "segments_too_short": 0,
+    "quality": "flat Phred 40",
+    "r1": "MG659813_R1.fastq.gz",
+    "r2": "MG659813_R2.fastq.gz"
+  },
+  "trace": null,
+  "source": "MG659813",
+  "kind": "genbank",
+  "header": "MG659813.1 Rift Valley fever virus isolate S35 segment M, complete sequence.",
+  "sha256": "9ddf8d922051640002dd188c0ddac4fb16da4980811626ecda234a08e2b08a48",
+  "length": 3885,
+  "n_count": 0,
+  "called_percent": 100.0,
+  "class": "sequence",
+  "panel_hit": null,
+  "metadata": {
+    "serotype": "",
+    "topotype": "",
+    "country": "Kenya",
+    "year": "1972",
+    "host": "ovine",
+    "accession": "MG659813",
+    "isolate": "S35"
+  },
+  "note": "Imported sequence. The reads in download/ are SIMULATED from it (perfect, uniform, N where the record has N and nothing across a longer mask, 100-fold): depth, mapping rate and QC describe the simulation, not a sample."
+}

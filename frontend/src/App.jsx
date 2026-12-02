@@ -5294,6 +5294,8 @@ export default function App() {
     // vsnp3's is its own Step 1 alignment report and says nothing of FMDV.
     const fileBadge = /_FMDV_report\.(html|pdf)$/.test(f.name)
       ? { text: "FMDV sample report", title: "The FMDV report: call, flags, QC, neighbourhood, tree, VP1 differences and sequence. Rewritten after each VP1 tree.", bg: "var(--badge-success-bg)", fg: "var(--badge-success-fg)" }
+      : /_RVFV_report\.(html|pdf)$/.test(f.name)
+        ? { text: "RVFV sample report · experimental", title: "Saved mapping, typing evidence, segment concordance, and tree figures. No analysis is rerun by report generation.", bg: "var(--badge-warning-bg)", fg: "var(--badge-warning-fg)" }
       : /_report\.(html|pdf)$/.test(f.name)
         ? { text: "vsnp3 step 1 report", title: "vsnp3's own alignment report for this Step 1 run; no FMDV content.", bg: "var(--badge-neutral-bg, #eee)", fg: "var(--badge-neutral-fg, #555)" }
         : /_VP1\.fasta$/.test(f.name) ? { text: "VP1 consensus", title: "The VP1 slice of the consensus; what the typing and the VP1 tree use.", bg: "var(--badge-info-bg)", fg: "var(--badge-info-fg)" }

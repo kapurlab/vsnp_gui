@@ -67,12 +67,12 @@ export default function RvfvResults({ apiBase, project, refreshKey, busy = false
   function reportLinks(sample, available = {}) {
     const stem = sample ? `step1/${encodeURIComponent(sample)}/${encodeURIComponent(sample)}_RVFV_report` : `${encodeURIComponent(project)}_RVFV_run_report`;
     return ["html", "pdf"].map(ext => available[ext]
-      ? <a key={ext} href={`${base}/reports/${stem}.${ext}`} target="_blank" rel="noopener noreferrer" style={{ marginRight: 10 }}>{ext.toUpperCase()}</a>
+      ? <a key={ext} href={`${base}/reports/${stem}.${ext}`} target="_blank" rel="noopener noreferrer" style={{ marginRight: 10, color: "var(--accent)" }}>{ext.toUpperCase()}</a>
       : <span key={ext} className="muted" style={{ marginRight: 10 }}>{ext.toUpperCase()} unavailable</span>);
   }
   const rows = (data?.samples || []).filter(row => row.sample.toLowerCase().includes(filter.toLowerCase()));
   return <section data-testid="rvfv-results" style={{ border: "1px solid #b97824", borderRadius: 8, padding: 16, margin: "16px 0", overflowWrap: "anywhere" }}>
-    <h3 style={{ marginTop: 0 }}>RVFV results and reports <span style={{ color: "#985313", fontSize: "0.8em" }}>Experimental</span></h3>
+    <h3 style={{ marginTop: 0 }}>RVFV results and reports <span style={{ background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)", fontSize: "0.8em", padding: "2px 7px", borderRadius: 4, marginLeft: 8 }}>Experimental</span></h3>
     <p>Not clinically validated. These views display saved results; generating reports does not rerun typing or phylogenetics.</p>
     {data?.report_context && <p style={{ borderLeft: "3px solid #b97824", paddingLeft: 12 }}><strong>Data source:</strong> {data.report_context}</p>}
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16 }}>
@@ -97,7 +97,7 @@ export default function RvfvResults({ apiBase, project, refreshKey, busy = false
         const recovery = Object.fromEntries((row.consensus?.segments || []).map(s => [s.segment || knownSegments[String(s.chrom).split(".")[0]], s.called_percent]));
         return <tr key={row.sample} style={{ verticalAlign: "top" }}>
           <td style={{ minWidth: 190, padding: 8 }}><strong>{row.sample}</strong><div>{reportLinks(row.sample, row.reports)}</div>
-            {row.report_stale && <div style={{ color: "#985313" }}>Saved results changed; regenerate report</div>}
+            {row.report_stale && <div style={{ background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)", padding: 4 }}>Saved results changed; regenerate report</div>}
             <details><summary>Evidence and provenance</summary>
               <p><b>Mapping reference:</b> {text(row.consensus?.reference)}<br/><b>Called:</b> {['L','M','S'].map(s => `${s} ${percent(recovery[s])}`).join(' · ')}</p>
               <p><b>Gn scheme:</b> {text(gn.scheme)}<br/><b>Panel digest:</b> {text(gn.panel?.digest)}<br/><b>Identity:</b> {percent(gn.best?.identity)} · <b>Margin:</b> {text(gn.margin)} bits<br/><b>Reason:</b> {text(gn.reason)}</p>
@@ -107,7 +107,7 @@ export default function RvfvResults({ apiBase, project, refreshKey, busy = false
           </td>
           <td style={{ padding: 8 }}>{gn.status === 'typed' && gn.lineage ? gn.lineage : 'No call'}<div className="muted">{text(gn.status, 'No saved result')}</div></td>
           {records.map(r => <td key={r.segment} style={{ padding: 8, minWidth: 130 }}><strong>{r.status === 'assigned' && r.assignment ? r.assignment : 'Unassigned'}</strong><div>{text(r.confidence, 'Not assessed')}</div><div className="muted">{text(r.status, 'Unavailable')}</div></td>)}
-          <td style={{ padding: 8 }}>{row.concordance}{row.segment_typing.report_warnings?.map(w => <p key={w} style={{ color: "#985313" }}>{w}</p>)}</td>
+          <td style={{ padding: 8 }}>{row.concordance}{row.segment_typing.report_warnings?.map(w => <p key={w} style={{ background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)", padding: 4 }}>{w}</p>)}</td>
         </tr>;
       })}</tbody></table>
       {data && !rows.length && <p>No matching sample folders.</p>}

@@ -97,7 +97,7 @@ export default function SeqImport({ apiBase, project, fmdvOn = false, enabled, o
           pollRef.current = null;
           if (job.status === "succeeded") {
             setMsg(fmdvOn
-              ? "Imported. Samples are in Step 1 and typed; context records are in the project's VP1 set. Build a VP1 tree to place them."
+              ? "Imported and typed; context records are in the project's VP1 set. A whole genome also gets simulated reads under Ready to run: Grab into Step 1, then Run, to compare it genome-wide. Build a VP1 tree to place the samples."
               : "Imported. The simulated reads are under Ready to run: Grab into Step 1, then Run, and the sample is compared like any other.");
             setPreview(null); setFiles([]); setAccText("");
             // The report stays only while it still has something to say:

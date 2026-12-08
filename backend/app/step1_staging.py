@@ -610,6 +610,15 @@ def stage(download_dir: Path, step1_dir: Path) -> Dict[str, object]:
             continue
         slot[number] = path
 
+    # A paired SRA run can carry a third file of reads whose mate is missing
+    # (<acc>.fastq.gz beside <acc>_1/_2; see build_download_script). It shares
+    # the pair's group key, so it used to be staged into the sample folder too.
+    # Step 1 aligns the pair and never reads it, so leave it where it is.
+    for (sample, _key), slot in groups.items():
+        if 1 in slot and 2 in slot and 0 in slot:
+            _log(f"{sample}: leaving {slot.pop(0).name} in download/ "
+                 "(reads without a mate; Step 1 aligns the pair)")
+
     total = len(groups)
     _log(f"{len(resolved)} FASTQ file(s) in {total} sample group(s)")
     if renamed:

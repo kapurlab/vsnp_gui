@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import List
+from typing import Any, Dict, List
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +164,72 @@ def _expand_single(accession: str) -> List[str]:
         raise SRAExpansionError(f"could not resolve {accession}: {type(e).__name__}: {e}") from e
 
 
+_OUTCOMES = {"ok": "downloaded", "fail": "failed", "skip_step1": "already_in_step1"}
+
+
+def progress_summary(download_root: Path) -> Dict[str, Any]:
+    """Where a download stands, read from the record its script keeps in
+    <download_root>/.sra_progress (see build_download_script).
+
+    Per accession: finished (with its outcome), running (with the bytes on disk
+    so far and when they last grew), or still waiting for a worker. The bytes
+    are every file in the folder named for the accession (<acc>.sra.part,
+    <acc>_1.fastq.gz.part, <acc>_1.fastq while fasterq-dump writes it, …), so a
+    transfer that has stopped moving shows as one whose last change is old."""
+    pdir = download_root / ".sra_progress"
+    out: Dict[str, Any] = {
+        "total": 0, "route": "", "running": [], "waiting": 0,
+        "finished": {"downloaded": [], "failed": [], "already_in_step1": []},
+    }
+    try:
+        accs = [a.strip() for a in (pdir / "accessions").read_text(encoding="utf-8").splitlines() if a.strip()]
+    except OSError:
+        return out
+    try:
+        out["route"] = (pdir / "route").read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
+    out["total"] = len(accs)
+    files: List[tuple] = []
+    try:
+        for entry in os.scandir(download_root):
+            if entry.is_file(follow_symlinks=False):
+                st = entry.stat(follow_symlinks=False)
+                files.append((entry.name, st.st_size, st.st_mtime))
+    except OSError:
+        pass
+    for acc in accs:
+        try:
+            outcome = (pdir / f"{acc}.done").read_text(encoding="utf-8").strip()
+        except OSError:
+            outcome = ""
+        if outcome:
+            out["finished"].setdefault(_OUTCOMES.get(outcome, "failed"), []).append(acc)
+            continue
+        try:
+            started = (pdir / f"{acc}.start").stat().st_mtime
+        except OSError:
+            out["waiting"] += 1
+            continue
+        mine = [f for f in files if f[0].startswith(acc + ".") or f[0].startswith(acc + "_")]
+        if any(name == acc + ".sra" for name, _s, _m in mine):
+            phase = "converting"
+        elif any(name.endswith(".part") for name, _s, _m in mine):
+            phase = "downloading"
+        elif mine:
+            phase = "finishing"
+        else:
+            phase = "starting"
+        out["running"].append({
+            "accession": acc,
+            "started": started,
+            "bytes": sum(s for _n, s, _m in mine),
+            "last_change": max([m for _n, _s, m in mine] + [started]),
+            "phase": phase,
+        })
+    return out
+
+
 def build_download_script(
     download_dir: Path,
     accessions: List[str],
@@ -218,7 +284,7 @@ HAS_WGET=0; HAS_FASTERQ=0; HAS_ENADATAGET=0; HAS_CURL=0; HAS_PIGZ=0
 if command -v wget >/dev/null 2>&1; then
   HAS_WGET=1; echo "[OK] wget found: $(command -v wget)"
 else
-  echo "[MISSING] wget — Method 1 (S3 direct download) will be skipped"
+  echo "[OK] wget not found; curl fetches from NCBI instead"
 fi
 
 if command -v fasterq-dump >/dev/null 2>&1; then
@@ -259,16 +325,32 @@ else
   echo "[OK] pigz not found, will use gzip"
 fi
 
-# Check that at least one download method is available
+# Check that at least one download method is available. Method 1 needs
+# fasterq-dump and a way to fetch the .sra file: curl (preferred, it has a stall
+# limit and resumes) or wget. It used to need wget specifically, so a machine
+# with curl and sra-tools but no wget fell through to the slow European route.
 CAN_METHOD1=0; CAN_METHOD2=0; CAN_METHOD3=0
-if [ "$HAS_WGET" -eq 1 ] && [ "$HAS_FASTERQ" -eq 1 ]; then CAN_METHOD1=1; fi
+if [ "$HAS_FASTERQ" -eq 1 ] && {{ [ "$HAS_CURL" -eq 1 ] || [ "$HAS_WGET" -eq 1 ]; }}; then CAN_METHOD1=1; fi
 if [ "$HAS_ENADATAGET" -eq 1 ]; then CAN_METHOD2=1; fi
 if [ "$HAS_CURL" -eq 1 ]; then CAN_METHOD3=1; fi
 
 if [ "$CAN_METHOD1" -eq 0 ] && [ "$CAN_METHOD2" -eq 0 ] && [ "$CAN_METHOD3" -eq 0 ]; then
-  echo "[DEPENDENCY_ERROR] No download methods available. Install wget+fasterq-dump, enaDataGet, or curl."
+  echo "[DEPENDENCY_ERROR] No download methods available. Install sra-tools (fasterq-dump), enaDataGet, or curl."
   exit 1
 fi
+
+# ── Progress record, read by the GUI while the job runs ─────────
+# .sra_progress/accessions   every accession of this run, one per line
+# .sra_progress/route        "ncbi" when the fast route is on, else "ena"
+# .sra_progress/<acc>.start  written when a worker picks the accession up
+# .sra_progress/<acc>.done   ok / fail / skip_step1 when it is finished
+# The job log alone could not say which samples were still going: a transfer
+# that went quiet left "Downloading 9 accessions…" and a timer on screen for as
+# long as it hung, with nothing to say that 8 were done and which one was not
+# (NCAH, 2026-12-07). The dot-folder is invisible to the Inputs list and to Grab.
+PROGRESS_DIR=".sra_progress"
+rm -rf "$PROGRESS_DIR"; mkdir -p "$PROGRESS_DIR"
+if [ "$CAN_METHOD1" -eq 1 ]; then echo ncbi > "$PROGRESS_DIR/route"; else echo ena > "$PROGRESS_DIR/route"; fi
 
 echo ""
 
@@ -327,17 +409,43 @@ compress_fastqs() {{
   done
 }}
 
-# ── Method 1: S3 wget + fasterq-dump ───────────────────────────
+# A paired run can also carry a few reads whose mate is missing. fasterq-dump
+# --split-3 writes those to <acc>.fastq beside <acc>_1/_2, and ENA serves them
+# as a third file. Nothing uses them: Step 1 aligns the pair. Left in download/
+# the file was listed as a second, single-end sample of the same name, so nine
+# accessions showed as ten samples (SRR6797355: a 52 kB file beside two 71 MB
+# mates; NCAH, 2026-12-07).
+drop_unpaired_leftover() {{
+  local acc="$1"
+  if [ -f "${{acc}}_1.fastq.gz" ] && [ -f "${{acc}}_2.fastq.gz" ] && [ -f "${{acc}}.fastq.gz" ]; then
+    echo "  [$acc] paired run: removed $(human "$(size_of "${{acc}}.fastq.gz")") of reads without a mate (${{acc}}.fastq.gz); Step 1 aligns the pair"
+    rm -f "${{acc}}.fastq.gz"
+  fi
+}}
+
+# ── Method 1: NCBI's copy on S3 + fasterq-dump ─────────────────
 
 method1() {{
   local acc="$1"
   if [ "$CAN_METHOD1" -eq 0 ]; then return 1; fi
 
-  echo "  [Method 1] S3 wget + fasterq-dump"
+  echo "  [Method 1] NCBI (S3) + fasterq-dump"
   local sra_file="${{acc}}.sra"
+  local url="https://sra-pub-run-odp.s3.amazonaws.com/sra/${{acc}}/${{acc}}"
 
-  # Download .sra from S3
-  if ! wget -q -O "$sra_file" "https://sra-pub-run-odp.s3.amazonaws.com/sra/${{acc}}/${{acc}}" 2>&1; then
+  # Fetched with the same stall limit, resume and progress lines as the ENA
+  # route. It was `wget -q` with no time limit: a transfer that went quiet
+  # printed nothing and never ended, so the whole download sat at 8 of 9 for
+  # as long as anyone waited, and only a second Download fetched the ninth
+  # (NCAH, 2026-12-07). wget is the fallback only where curl is missing, and
+  # then with a time limit too.
+  if [ "$HAS_CURL" -eq 1 ]; then
+    if ! fetch_resumable "$url" "$sra_file" none; then
+      echo "  [Method 1] download from NCBI failed"
+      rm -f "$sra_file"
+      return 1
+    fi
+  elif ! wget -q -c --timeout=60 --tries=5 -O "$sra_file" "$url" 2>&1; then
     echo "  [Method 1] wget download failed"
     rm -f "$sra_file"
     return 1
@@ -350,6 +458,7 @@ method1() {{
   fi
 
   # Convert with fasterq-dump --split-3 (handles single and paired)
+  echo "  [$acc] converting to FASTQ (fasterq-dump)"
   if ! fasterq-dump --split-3 "$sra_file" 2>&1; then
     echo "  [Method 1] fasterq-dump conversion failed"
     rm -f "$sra_file"
@@ -358,6 +467,7 @@ method1() {{
 
   rm -f "$sra_file"
   compress_fastqs "$acc"
+  drop_unpaired_leftover "$acc"
   return 0
 }}
 
@@ -381,6 +491,7 @@ method2() {{
   fi
 
   compress_fastqs "$acc"
+  drop_unpaired_leftover "$acc"
   return 0
 }}
 
@@ -405,8 +516,10 @@ human() {{
   }}'
 }}
 
+# The third argument says how to check a finished file: "gzip" (the default,
+# for FASTQ) or "none" (an .sra file, which is not gzip).
 fetch_resumable() {{
-  local url="$1" out="$2" part="$2.part"
+  local url="$1" out="$2" part="$2.part" check="${{3:-gzip}}"
   local before after try=0 idle=0 rc t0 took cpid last lastt now dt rate
   while [ "$try" -lt 30 ]; do
     try=$((try + 1))
@@ -438,7 +551,7 @@ fetch_resumable() {{
     took=$((SECONDS - t0))
     after=$(size_of "$part")
     if [ "$rc" -eq 0 ]; then
-      if ! gzip -t "$part" 2>/dev/null; then
+      if [ "$check" = "gzip" ] && ! gzip -t "$part" 2>/dev/null; then
         echo "  [FAILED] ${{out}}: arrived damaged (gzip test) — discarded"
         rm -f "$part"
         return 1
@@ -505,6 +618,21 @@ method3() {{
 
   local all_ok=1
   IFS=';' read -ra url_array <<< "$urls"
+  # A paired run that ENA lists with a third file (reads without a mate) is
+  # fetched as the pair alone: see drop_unpaired_leftover.
+  case ";$urls;" in
+    *"/${{acc}}_1.fastq.gz;"*"/${{acc}}_2.fastq.gz;"*)
+      local kept=() u
+      for u in "${{url_array[@]}}"; do
+        if [ "$(basename "$u")" = "${{acc}}.fastq.gz" ]; then
+          echo "  [$acc] paired run: not fetching ${{acc}}.fastq.gz (reads without a mate); Step 1 aligns the pair"
+        else
+          kept+=("$u")
+        fi
+      done
+      url_array=("${{kept[@]}}")
+      ;;
+  esac
   for url in "${{url_array[@]}}"; do
     local filename
     filename=$(basename "$url")
@@ -540,22 +668,31 @@ method3() {{
 
 # ── Per-accession worker (called by xargs in parallel) ─────────
 
+finish_one() {{
+  local acc="$1" outcome="$2"
+  echo "$outcome" > ".status_${{acc}}"
+  echo "$outcome" > "$PROGRESS_DIR/${{acc}}.done"
+}}
+
 download_one() {{
   local acc="$1"
   echo "── $acc ──"
+  date +%s > "$PROGRESS_DIR/${{acc}}.start"
 
   # Already processed in this project — don't re-fetch over the network. Step 1
   # keeps its own copy of the reads, so download/ can be empty while the sample
   # is done. Reported separately in the summary so the user knows why it's here.
   if already_in_step1 "$acc"; then
     echo "  [$acc] already aligned in Step 1 for this project — skipping (reads in step1/$acc; no re-download)"
-    echo "skip_step1" > ".status_${{acc}}"
+    finish_one "$acc" skip_step1
     return 0
   fi
 
   if already_have "$acc"; then
+    # A pair fetched before the leftover was dropped still has it.
+    drop_unpaired_leftover "$acc"
     echo "  [$acc] Already have reads in download/, skipping"
-    echo "ok" > ".status_${{acc}}"
+    finish_one "$acc" ok
     return 0
   fi
 
@@ -569,19 +706,19 @@ download_one() {{
 
   if [ "$downloaded" -eq 1 ] && already_have "$acc"; then
     echo "  [$acc] [OK] downloaded"
-    echo "ok" > ".status_${{acc}}"
+    finish_one "$acc" ok
   else
     echo "  [$acc] [FAILED] all methods exhausted"
-    echo "fail" > ".status_${{acc}}"
+    finish_one "$acc" fail
   fi
 }}
 
 # xargs subshells need our functions and the HAS_*/CAN_* state.
-export -f download_one already_have already_in_step1 compress_fastqs method1 method2 method3
-export -f size_of human fetch_resumable
+export -f download_one finish_one already_have already_in_step1 compress_fastqs method1 method2 method3
+export -f size_of human fetch_resumable drop_unpaired_leftover
 export HAS_WGET HAS_FASTERQ HAS_ENADATAGET HAS_CURL HAS_PIGZ CURL_STALL
 export CAN_METHOD1 CAN_METHOD2 CAN_METHOD3
-export STEP1_DIR
+export STEP1_DIR PROGRESS_DIR
 
 # ── Main download loop (parallel via xargs -P) ────────────────
 
@@ -591,6 +728,7 @@ ACCESSIONS=(
 
 # Clear any stale status files from a prior run in this same dir.
 for acc in "${{ACCESSIONS[@]}}"; do rm -f ".status_${{acc}}"; done
+printf '%s\n' "${{ACCESSIONS[@]}}" > "$PROGRESS_DIR/accessions"
 
 echo "Dispatching ${{#ACCESSIONS[@]}} accessions across {concurrency} parallel workers..."
 echo "(per-accession lines will interleave; look for '[ACC]' prefix)"

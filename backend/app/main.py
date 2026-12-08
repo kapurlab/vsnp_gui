@@ -197,7 +197,8 @@ from app.refs import (
 )
 from app.sra import (expand_accessions, expand_accessions_with_mapping, build_download_script,
                      SRAExpansionError, write_crosswalk_tsv,
-                     is_valid_accession as sra_is_valid_accession)
+                     is_valid_accession as sra_is_valid_accession,
+                     progress_summary as sra_progress_summary)
 from app.posthoc import (
     LEGACY_SUBDIR as POSTHOC_LEGACY_SUBDIR,
     get_tool as posthoc_get_tool,
@@ -6321,6 +6322,42 @@ def sra_expand(project: str, payload: SraRequest):
     return {"expanded": expanded}
 
 
+def _sra_job(project_dir: Path) -> Optional[Dict[str, Any]]:
+    """The project's most recent SRA download job record, or None. Its id is
+    kept in download/.sra_job_id, as Grab keeps its own in step1/."""
+    try:
+        job_id = (project_dir / "download" / ".sra_job_id").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return job_manager.get_job(job_id) if job_id else None
+
+
+@app.get("/api/projects/{project}/sra/progress")
+def sra_progress(project: str):
+    """Where this project's latest SRA download stands, per accession.
+
+    The Inputs panel polls this while a download runs, and on opening a
+    project, so a download started before a page reload is still shown. It
+    answers what the job log could not: how many are finished, which are still
+    going, and whether a running one is still receiving anything."""
+    cfg = load_config()
+    project_dir = _project_dir_for(cfg, project)
+    if not project_dir.exists():
+        raise HTTPException(status_code=404, detail="Project not found")
+    job = _sra_job(project_dir)
+    if not job:
+        return {"job_id": "", "status": "none"}
+    body: Dict[str, Any] = {
+        "job_id": job.get("id") or "",
+        "status": job.get("status") or "",
+        "started_at": job.get("started_at") or job.get("queued_at") or "",
+        "now": time.time(),
+    }
+    if job.get("cwd"):
+        body.update(sra_progress_summary(Path(job["cwd"])))
+    return body
+
+
 @app.post("/api/projects/{project}/sra/download")
 def sra_download(project: str, payload: SraRequest):
     cfg = load_config()
@@ -6329,6 +6366,18 @@ def sra_download(project: str, payload: SraRequest):
         raise HTTPException(status_code=404, detail="Project not found")
     ensure_project_dirs(project_dir)
     _require_valid_accessions(payload.accessions)
+    # One download per project at a time. A second one writes the same
+    # <acc>.part and .sra files as the first, and pressing Download again was
+    # how a stalled download got "finished" (NCAH, 2026-12-07) while the first
+    # job was still alive underneath it.
+    running = _sra_job(project_dir)
+    if running and running.get("status") in ("running", "queued"):
+        raise HTTPException(
+            status_code=409,
+            detail=("A download is already running in this project. Wait for it to finish, "
+                    "or press Stop beside it and then Download again: files already complete "
+                    "are kept, and one that was arriving carries on from where it stopped."),
+        )
     try:
         expanded, mapping = expand_accessions_with_mapping(payload.accessions, strict=True)
     except SRAExpansionError as e:
@@ -6376,6 +6425,10 @@ def sra_download(project: str, payload: SraRequest):
         cwd=download_root,
         env=build_env(cfg)
     )
+    try:
+        (project_dir / "download" / ".sra_job_id").write_text(job_id, encoding="utf-8")
+    except OSError as e:
+        logger.warning("Failed to record the SRA job id: %s", e)
     return {"job_id": job_id}
 
 

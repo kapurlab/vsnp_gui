@@ -1329,6 +1329,14 @@ export default function App() {
   // from its own mount, so opening another Inputs tab and coming back set a
   // ten-minute wait back to 0s.
   const [sraStartedAt, setSraStartedAt] = useState(0);
+  // Where the project's latest download stands, per accession, from
+  // /api/projects/{p}/sra/progress: total, finished buckets, the ones running
+  // (bytes on disk and when they last grew), how many wait for a worker, and
+  // which route this machine downloads by ("ncbi" or "ena").
+  const [sraProgress, setSraProgress] = useState(null);
+  // Bumped to make the progress poller look again (a 409 means a download
+  // this page did not start is running: go and find it).
+  const [sraPollKick, setSraPollKick] = useState(0);
   // In flight: the same condition the status line and the Stop button use.
   // Declared here, after sraStatus: a const read above its own declaration is
   // a temporal-dead-zone ReferenceError at render, which the bundler does not
@@ -2211,7 +2219,9 @@ export default function App() {
       if (fmdvOn) {
         return "Choose the lineage to compare on first: box 0, “Compare on reference”, at the top of the Genome SNPs: build tab.";
       }
-      return "This project has no reference set — choose one in the Projects panel.";
+      // There is no control in the Projects panel to set one after creation:
+      // Step 1 records the reference chosen under Reference when it runs.
+      return "This project has no reference yet. Choose one under Reference in Step 1 and run Step 1: that records it.";
     }
     const inSet = step2VcfCount > 0 || Boolean(selected && selected.step2_vcfs > 0);
     if (!inSet) return "The comparison set is empty — press Build comparison set above.";
@@ -3127,6 +3137,13 @@ export default function App() {
     setStep2OutputsFor("");
     setInputs({ files: [], total_bytes: 0, count: 0 });
     setSraReport({ downloaded: [], already_in_step1: [], failed: [] });
+    // A download belongs to its project. The sra/progress poller restores a
+    // running one for the project being opened; another project's "Downloading…"
+    // must not stay on screen here.
+    setSraStatus("");
+    setSraJobId("");
+    setSraStartedAt(0);
+    setSraProgress(null);
     loadVcfsFolder(selectedProject);
     if (!selectedProject) return () => { cancelled = true; };
     // Seed projectReference from the already-loaded projects list (fast, no extra fetch)
@@ -3266,24 +3283,10 @@ export default function App() {
         loadStep2Runs(true);
         refreshProjects();
       }
-      // Update SRA status if this was an SRA job
-      if (sraJobId && jobId === sraJobId) {
-        if (status === "succeeded") {
-          setSraStatus("Download complete");
-          loadAll();
-        } else {
-          setSraStatus(`Download ${status}`);
-        }
-        // Either way, refresh the persistent outcome report (a failed job can
-        // still have skipped/succeeded some accessions before failing), and
-        // the "Ready to run" list the downloaded reads now sit in. loadAll()
-        // reloads projects, not that list, so a finished download used to say
-        // "Download complete" beside "No files yet" until Refresh was pressed.
-        if (selectedProject) {
-          loadSraReport(selectedProject);
-          loadInputs(selectedProject);
-        }
-      }
+      // An SRA download's end is handled by its own poller (the sra/progress
+      // effect below), not here: this log pane follows whichever job was
+      // started LAST, so a Grab or a Step 1 started during a download left the
+      // download saying "Downloading…" with a timer that never stopped.
       // Update genome download status if this was a genome download job
       if (genomeJobId && jobId === genomeJobId) {
         if (status === "succeeded") {
@@ -3327,6 +3330,55 @@ export default function App() {
     tick();
     return () => { finished = true; if (timer) clearTimeout(timer); };
   }, [jobId]);
+
+  // SRA download progress. Polled every 3 s while the project's latest
+  // download runs, and once when a project is opened, so a download started
+  // before a reload (or in another tab) is picked up and shown as running.
+  // The end of the download is decided here too, from the job's own status.
+  useEffect(() => {
+    if (!selectedProject) { setSraProgress(null); return undefined; }
+    const project = selectedProject;
+    let stop = false, timer = null;
+    const tick = async () => {
+      let d = null;
+      try {
+        const r = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(project)}/sra/progress`);
+        if (r.ok) d = await r.json();
+      } catch (_) { /* a proxy blip: try again on the next tick */ }
+      if (stop || selectedProjectRef.current !== project) return;
+      const live = Boolean(d && (d.status === "running" || d.status === "queued"));
+      if (d && d.job_id) {
+        setSraProgress(d);
+        if (live) {
+          setSraJobId((cur) => cur || d.job_id);
+          setSraStatus((cur) => (cur.includes("Downloading") ? cur
+            : `Downloading ${d.total || ""} accession${d.total === 1 ? "" : "s"}…`.replace("  ", " ")));
+          const t = Date.parse(d.started_at || "");
+          if (t) setSraStartedAt((cur) => cur || t);
+        } else if (d.job_id === sraJobId) {
+          const f = d.finished || { downloaded: [], failed: [], already_in_step1: [] };
+          const ok = f.downloaded.length, bad = f.failed.length, skip = f.already_in_step1.length;
+          const extra = (skip ? `, ${skip} already in Step 1` : "") + (bad ? `, ${bad} failed` : "");
+          setSraStatus((cur) => {
+            if (!cur.includes("Downloading")) return cur;
+            if (!d.total) return d.status === "succeeded" ? "Download complete" : `Download ${d.status}`;
+            if (d.status === "cancelled") return `Download stopped: ${ok + bad + skip} of ${d.total} finished${extra}`;
+            return bad
+              ? `Download finished: ${ok} of ${d.total} downloaded${extra}`
+              : `Download complete: ${ok} of ${d.total} downloaded${extra}`;
+          });
+          loadSraReport(project);
+          loadInputs(project);
+          loadAll();
+        }
+      } else if (d) {
+        setSraProgress(null);
+      }
+      if (live) timer = setTimeout(tick, 3000);
+    };
+    tick();
+    return () => { stop = true; if (timer) clearTimeout(timer); };
+  }, [selectedProject, sraJobId, sraPollKick]);
 
   useEffect(() => {
     if (!selectedProject || !settingsReady) return;
@@ -5340,7 +5392,12 @@ export default function App() {
         groups.push({ sample, files: [f], totalSize: f.size, isPair: false, mtime: fmtime });
       }
     }
-    return groups;
+    // A paired SRA run can come with a third, tiny file of reads whose mate is
+    // missing (SRR6797355.fastq.gz beside SRR6797355_1/_2). It is not a sample:
+    // Grab leaves it in download/ and Step 1 aligns the pair. Listed on its own
+    // it made nine accessions read as ten samples (NCAH, 2026-12-07).
+    const paired = new Set(groups.filter((g) => g.isPair).map((g) => g.sample));
+    return groups.filter((g) => g.isPair || !paired.has(g.sample));
   }
 
   // Merge step1 sample dirs with download-only FASTQ groups so both native
@@ -5524,6 +5581,16 @@ export default function App() {
     }
     let data = {};
     try { data = await res.json(); } catch (_) { /* non-JSON body */ }
+    if (res.status === 409) {
+      // A download is already running in this project (perhaps started in
+      // another tab). Not a failure: follow that one instead.
+      setSraStatus(data.detail || "A download is already running in this project.");
+      setSraStartedAt(0);
+      setSraJobId("");
+      setSraProgress(null);
+      setSraPollKick((k) => k + 1);
+      return;
+    }
     if (!res.ok) {
       // Backend surfaces NCBI eutils failures (rate-limit, etc.) as 502 with a
       // useful `detail`. Surface it so users don't see a generic spinner that
@@ -5532,6 +5599,7 @@ export default function App() {
       setSraStatus(`Download failed: ${detail}`);
       return;
     }
+    setSraProgress(null);
     setJobId(data.job_id);
     setSraJobId(data.job_id);
   }
@@ -6488,7 +6556,9 @@ export default function App() {
 
   // --- Kraken ID Parse on a single Step 1 sample -------------------------
 
-  function openKrakenModal(project, sample) {
+  // mode: "full" (identify, parse, BLAST) by default; the Step 1 Results
+  // "Clean reads…" button opens it on "parse_only", the read clean-up.
+  function openKrakenModal(project, sample, mode = "full") {
     if (!project || !sample) return;
     setKrakenModal((m) => {
       // Re-attach to an in-flight run for the same sample instead of resetting,
@@ -6498,7 +6568,7 @@ export default function App() {
       }
       if (krakenEsRef.current && !m.running) { krakenEsRef.current.close(); krakenEsRef.current = null; }
       return {
-        open: true, project, sample, mode: "full", taxon: "", db: "", blastDb: "",
+        open: true, project, sample, mode, taxon: "", db: "", blastDb: "",
         running: false, jobId: null, status: "idle", log: [],
       };
     });
@@ -7048,8 +7118,8 @@ export default function App() {
           </div>
         ) : !settingsReady ? (
           <div className="panel alert-banner">
-            <strong>Setup required:</strong> Set vSNP3 path, projects root, and conda env in Settings,
-            then click Save &amp; Refresh + Preflight.
+            <strong>Setup required:</strong> Set the vSNP3 path and the Projects root in Settings,
+            then click Save &amp; Refresh.
           </div>
         ) : config?.projects_root_problem ? (
           <div className="panel alert-banner">
@@ -7794,7 +7864,10 @@ export default function App() {
                   value={sraFolder}
                   onChange={(e) => setSraFolder(e.target.value)}
                 />
-                <BusyButton onClick={sraDownload} disabled={!selectedProject || !settingsReady} busyLabel="Starting…">Download</BusyButton>
+                <BusyButton onClick={sraDownload} disabled={!selectedProject || !settingsReady || sraDownloading} busyLabel="Starting…"
+                  title={sraDownloading ? "A download is running in this project. Wait for it, or press Stop beside it first." : undefined}>
+                  Download
+                </BusyButton>
                 {sraStatus ? (
                   <div className={`note${sraStatus.toLowerCase().includes("fail") ? " error" : ""}`}>
                     {sraStatus.includes("Downloading") ? (
@@ -7809,6 +7882,57 @@ export default function App() {
                         Stop
                       </button>
                     ) : null}
+                  </div>
+                ) : null}
+                {sraDownloading && sraProgress && sraProgress.total > 0 ? (() => {
+                  // Per accession, so a long wait says what it is waiting for:
+                  // 8 of 9 finished and the ninth still arriving reads very
+                  // differently from 8 of 9 and the ninth receiving nothing.
+                  const p = sraProgress;
+                  const f = p.finished || { downloaded: [], failed: [], already_in_step1: [] };
+                  const done = f.downloaded.length + f.failed.length + f.already_in_step1.length;
+                  const now = p.now || Date.now() / 1000;
+                  const phase = { downloading: "arriving", converting: "converting to FASTQ",
+                    finishing: "compressing", starting: "starting" };
+                  return (
+                    <div className="note" style={{ marginTop: "6px", fontSize: "12px" }} data-testid="sra-progress">
+                      <div>
+                        <b>{done} of {p.total}</b> finished
+                        {f.failed.length ? <span style={{ color: "var(--danger, #b00)" }}> ({f.failed.length} failed)</span> : null}
+                        {p.running && p.running.length ? ` · ${p.running.length} downloading now` : ""}
+                        {p.waiting ? ` · ${p.waiting} waiting their turn` : ""}
+                      </div>
+                      {(p.running || []).map((r) => {
+                        const quiet = Math.max(0, now - (r.last_change || r.started || now));
+                        return (
+                          <div key={r.accession} className="muted" style={{ marginTop: "2px" }}>
+                            {r.accession}: {phase[r.phase] || r.phase}
+                            {r.bytes ? `, ${_formatBytes(r.bytes)} so far` : ""}
+                            {quiet >= 120 ? (
+                              <b style={{ color: "var(--warning, #b26a00)" }}>
+                                {" "}· nothing new for {Math.round(quiet / 60)} min
+                              </b>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                      {(p.running || []).some((r) => now - (r.last_change || now) >= 600) ? (
+                        <div style={{ marginTop: "4px" }}>
+                          A transfer that receives nothing for a minute is restarted from where it stopped,
+                          so a long quiet spell means the archive is not answering. You can press <b>Stop</b>{" "}
+                          and then <b>Download</b> again later: finished files are kept.
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })() : null}
+                {sraProgress && sraProgress.route === "ena" && (sraDownloading || (sraProgress.finished && sraProgress.finished.failed.length)) ? (
+                  <div className="note warning" style={{ marginTop: "6px", fontSize: "12px" }} data-testid="sra-route-ena">
+                    <b>This computer downloads from the European archive (ENA), the slow route.</b>{" "}
+                    NCBI&apos;s faster route needs the <code>fasterq-dump</code> program, which is not installed
+                    for vSNP3 here. On some networks ENA crawls or keeps breaking off. Whoever looks after bdtools
+                    on this computer can turn the fast route on by running, in the tools folder:
+                    <pre style={{ margin: "4px 0 0" }}>bin/bdtools pull && bin/bdtools update-packages vsnp_gui</pre>
                   </div>
                 ) : null}
                 {/* Persistent outcome of the last download. The skipped bucket is
@@ -8045,7 +8169,16 @@ export default function App() {
         {showRowRefEditor ? (
           <div className="row-grid row-grid-split">
             <section className="panel">
-              <h2>Reference Selection</h2>
+              {/* Named for what it does. As "Reference Selection" it sat above
+                  Step 1 and read as the place to choose a run's reference; a
+                  first-time user chose one here and Step 1's Run stayed grey
+                  (NCAH, 2026-12-07). */}
+              <h2>Reference to edit</h2>
+              <div className="note" style={{ marginTop: 0 }}>
+                Pick a reference to view or change its spreadsheets (defining SNPs, filtered
+                positions, samples left out, names). This does not choose the reference a run
+                uses: that is set when you create a project, or under <b>Reference</b> in Step 1.
+              </div>
               <div className="block">
                 <details open={showRefPaths} onToggle={(e) => { setShowRefPaths(e.target.open); if (e.target.open) loadRefPaths(); }}>
                   <summary className="ghost action" style={{cursor:"pointer", fontSize:"0.85em"}}>
@@ -8217,6 +8350,7 @@ export default function App() {
                 <select
                   value={refEditorRef}
                   onChange={(e) => selectRefEditorRef(e.target.value)}
+                  aria-label="Reference to edit"
                 >
                   <option value="">Choose a reference...</option>
                   <ReferenceOptions references={references} projectLineages={fmdvProjectLineages} />
@@ -8828,25 +8962,12 @@ export default function App() {
             </div>
             <div className="block">
               <h3>Reference</h3>
-              <label className="checkbox" style={{ marginBottom: "0.4em" }} title="FMDV topotypes within a serotype differ by up to 21%, so the lineage reference is chosen per sample. See docs/FMDV_MODE.md.">
-                <input
-                  type="checkbox"
-                  checked={fmdvOn}
-                  disabled={!selectedProject || step1JobStatus === "running"}
-                  onChange={(e) => setFmdvMode(e.target.checked, e.target.checked ? fmdvScope : undefined)}
-                />
-                FMDV mode: choose the lineage reference per sample
-              </label>
-              {fmdvOn ? (
-                <>
-                  <FmdvScopePicker
-                    lineages={fmdvLineages}
-                    scope={fmdvScope}
-                    disabled={step1JobStatus === "running"}
-                    onChange={(s) => { setFmdvScope(s); setFmdvMode(true, s); }}
-                  />
-                </>
-              ) : projectReference ? (
+              {/* The ordinary reference comes first and FMDV mode, the special
+                  case, below it. With the FMDV box on top, the chooser under it
+                  read as part of FMDV mode, and a first-time user picked the
+                  reference in the Reference Editor instead and found Run grey
+                  (NCAH, 2026-12-07). */}
+              {fmdvOn ? null : projectReference ? (
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
                   <span
                     style={{
@@ -8861,7 +8982,7 @@ export default function App() {
                     {projectReference}
                   </span>
                   <span className="muted" style={{ fontSize: "0.8em" }}>
-                    (set at project level — change in Projects panel)
+                    (set when the project was made; to use another reference, make a new project)
                   </span>
                   {renamedRefs.length ? (
                     <span className="muted" style={{ fontSize: "0.8em", flexBasis: "100%" }}>
@@ -8874,9 +8995,13 @@ export default function App() {
                 </div>
               ) : (
                 <>
+                  <div className="muted" style={{ fontSize: "0.85em", marginBottom: "0.3em" }}>
+                    The reference genome every sample in this run is aligned to.
+                  </div>
                   <select
                     value={reference}
                     onChange={(e) => setReference(e.target.value)}
+                    aria-label="Reference for Step 1"
                   >
                     <option value="">Select reference</option>
                     <option value="__auto__">Auto-detect (best match)</option>
@@ -8908,6 +9033,23 @@ export default function App() {
                   ) : null}
                 </>
               )}
+              <label className="checkbox" style={{ marginTop: "0.5em" }} title="FMDV topotypes within a serotype differ by up to 21%, so the lineage reference is chosen per sample. See docs/FMDV_MODE.md.">
+                <input
+                  type="checkbox"
+                  checked={fmdvOn}
+                  disabled={!selectedProject || step1JobStatus === "running"}
+                  onChange={(e) => setFmdvMode(e.target.checked, e.target.checked ? fmdvScope : undefined)}
+                />
+                FMDV mode, foot-and-mouth disease virus only: choose the lineage reference per sample
+              </label>
+              {fmdvOn ? (
+                <FmdvScopePicker
+                  lineages={fmdvLineages}
+                  scope={fmdvScope}
+                  disabled={step1JobStatus === "running"}
+                  onChange={(s) => { setFmdvScope(s); setFmdvMode(true, s); }}
+                />
+              ) : null}
             </div>
             <div className="block">
               <label className="checkbox">
@@ -8997,7 +9139,11 @@ export default function App() {
                       ? "Step 1 batch is in progress — wait for it to finish"
                       : grabJobStatus === "running"
                         ? "A Grab is still staging FASTQs into Step 1 — wait for it to finish"
-                        : ""
+                        : !settingsReady
+                          ? "Settings are not complete: the vSNP3 path and the projects folder must be set"
+                          : (!reference && !projectReference && !fmdvOn)
+                            ? "Choose a reference under Reference above first"
+                            : ""
                   }
                 >
                   {step1JobStatus === "running" ? (<>Running… <Elapsed since={step1JobStartedAt} /></>) : "Run"}
@@ -9013,6 +9159,13 @@ export default function App() {
                   </button>
                 ) : null}
               </div>
+              {selectedProject && settingsReady && !reference && !projectReference && !fmdvOn ? (
+                <div className="note" style={{ marginTop: "0.4em" }} data-testid="step1-needs-reference">
+                  Run turns on once a reference is chosen under <b>Reference</b> above. The
+                  Reference Editor further up the page does not set it: that only picks which
+                  reference&apos;s spreadsheets to edit.
+                </div>
+              ) : null}
               {step1SetupMsg ? (
                 <div className="note" style={{marginTop:"0.4em"}}>
                   <span style={{flex:1}}>{step1SetupMsg}</span>
@@ -9477,7 +9630,7 @@ export default function App() {
                                   type="checkbox"
                                   checked={Boolean(excluded[excludeKey(row)])}
                                   onChange={(e) => toggleExcluded(row, e.target.checked)}
-                                  title="Toggling auto-saves to remove_from_analysis.xlsx; the next Step 2 run honors it via -remove_by_name"
+                                  title="Exclude: leave this sample out of Step 2. The tick saves by itself; the next Step 2 run leaves the sample out."
                                 />
                               </td>
                               <td><QcChip row={row} /></td>
@@ -9485,6 +9638,17 @@ export default function App() {
                                 <div className="cell-inline">
                                   <span>{row._sample || row.sample || "-"}</span>
                                   {editInfo?.edited ? <span className="badge edited">Edited</span> : null}
+                                  {level !== "pass" && row.read_type !== "sequence" && selectedProject && sampleKey(row) ? (
+                                    <button
+                                      className="ghost"
+                                      style={{ fontSize: "11px", padding: "1px 7px" }}
+                                      data-testid="clean-reads"
+                                      title="Keep only this sample's reads of the organism you name (Kraken, Parse reads only), ready to align again. For a sample with low mapping or contamination."
+                                      onClick={() => openKrakenModal(selectedProject, sampleKey(row), "parse_only")}
+                                    >
+                                      Clean reads…
+                                    </button>
+                                  ) : null}
                                 </div>
                               </td>
                               <td>{readTypeBadge(row.read_type)}</td>
@@ -9762,6 +9926,17 @@ export default function App() {
                               <div className="cell-inline">
                                 <span>{sampleName}</span>
                                 {isEdited ? <span className="badge edited">Edited</span> : null}
+                                {level !== "pass" && row.read_type !== "sequence" && row._project && (row._sample || row.sample) ? (
+                                    <button
+                                      className="ghost"
+                                      style={{ fontSize: "11px", padding: "1px 7px" }}
+                                      data-testid="clean-reads"
+                                      title="Keep only this sample's reads of the organism you name (Kraken, Parse reads only), ready to align again. For a sample with low mapping or contamination."
+                                      onClick={() => openKrakenModal(row._project, (row._sample || row.sample), "parse_only")}
+                                    >
+                                      Clean reads…
+                                    </button>
+                                  ) : null}
                               </div>
                             </td>
                             <td>
@@ -10178,9 +10353,11 @@ export default function App() {
                 <div className="note" style={{ marginTop: 8 }}>
                   {krakenModal.mode === "kraken_only"
                     ? <>Expand this sample in the Projects list to open the Krona graph.</>
-                    : <>Parsed reads were <strong>auto-imported</strong> into this project's inputs (download/)
-                       under a <code>-</code>-delimited sample name, ready to re-run through vSNP.
-                       Expand this sample in the Projects list to open the Krona graph and other outputs.</>}
+                    : <>The cleaned reads were <strong>added to this project</strong> as a new sample
+                       (listed under <b>Ready to run</b> in Inputs). To align them: in <b>Step 1</b>, click{" "}
+                       <b>Grab ready-to-run samples</b>, then <b>Run</b>. Samples already Complete are
+                       skipped, so only the new one is aligned. Expand this sample in the Projects list
+                       to open the Krona graph and other outputs.</>}
                 </div>
               ) : null}
 
@@ -10497,13 +10674,14 @@ export default function App() {
                       </span>
                     ) : (
                       <span className="muted" style={{fontSize:"0.85em"}}>
-                        not set — select a reference in the Projects panel
+                        not set yet — Step 1 records it (choose it under Reference in Step 1)
                       </span>
                     )}
                   </div>
                   {!importReference ? (
                     <div className="step2-src-hint">
-                      Set the project reference in the Projects panel to see the databases available for it.
+                      This project has no reference yet. Choose one under Reference in Step 1 and run Step 1;
+                      the databases for that reference are listed here once it is recorded.
                     </div>
                   ) : !step2AvailablePanels.length ? (
                     <div className="step2-src-hint">
@@ -11807,8 +11985,8 @@ export default function App() {
                   <div className="note error">
                     The comparison set holds VCFs called against{" "}
                     <strong>{(step2RefAudit.db_references || []).join(", ")}</strong>, and this project has no
-                    reference recorded — so there is no way to tell which of them are the wrong ones. Set the
-                    project's reference in the Projects panel, then re-check.
+                    reference recorded — so there is no way to tell which of them are the wrong ones. Run Step 1
+                    with the reference chosen under Reference in Step 1 (that records it), then re-check.
                     <div style={{ marginTop: "0.3rem" }}>
                       <button className="ghost small" onClick={loadStep2ReferenceAudit}
                               disabled={step2RefAuditBusy}>

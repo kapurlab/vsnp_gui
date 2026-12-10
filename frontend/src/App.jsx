@@ -3905,11 +3905,18 @@ export default function App() {
   // install again. Each action persists immediately, like the Projects-root
   // bookmarks above.
   async function persistVsnp3(body) {
-    await fetch(`${API_BASE}/api/config`, {
+    setSettingsSaveError("");
+    const res = await fetch(`${API_BASE}/api/config`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     });
+    // Refused: nothing was saved, and the reload below puts the saved values
+    // back. Said on the page, as the Projects-root bookmarks above already do
+    // — this swallowed the refusal, so picking "Site default" on a deployment
+    // whose shared install is not where the site says could only ever show a
+    // flicker as the panel reloaded (SciComp, 2026-12-10).
+    setSettingsSaveError(await _configSaveRefusal(res));
     await loadAll();
   }
   function saveCurrentVsnp3Location() {

@@ -92,6 +92,30 @@ def _resolve_db_root() -> Path:
 
 DB_ROOT = _resolve_db_root()
 
+
+def _resolve_db_roots():
+    """Every root a database may be READ from, nearest first; DB_ROOT alone is
+    the one a download is written to.
+
+    A site keeps the shared databases and a user may hold one of their own, and
+    before this whichever root answered DB_ROOT was the only copy this tool
+    could see -- so a user who had run `setup-databases` stopped seeing the
+    site's. The umbrella exports the list as BDTOOLS_DB_ROOTS; with nothing
+    exported this is just [DB_ROOT], which is what it has always been."""
+    raw = os.environ.get("BDTOOLS_DB_ROOTS", "").strip()
+    out, seen = [], set()
+    for part in ([r.strip() for r in raw.split(os.pathsep)] if raw else []) + [str(DB_ROOT)]:
+        if not part:
+            continue
+        key = os.path.normpath(os.path.abspath(part))
+        if key not in seen:
+            seen.add(key)
+            out.append(Path(part))
+    return out
+
+
+DB_ROOTS = _resolve_db_roots()
+
 _SHARED_VSNP3 = TOOLS_ROOT / "vsnp3"
 _PERSONAL_VSNP3 = HOME_DIR / "miniforge3" / "envs" / "vsnp3"
 
@@ -182,7 +206,9 @@ _DEFAULT_SHARED_VCF_DB_ROOT = (
 # same for every user either way.
 def fmdv_reflib_candidates() -> List[Path]:
     """Every place a library is looked for, in the order tried."""
-    return [_SITE_ROOT / "refs" / "fmdv", DB_ROOT / "fmdv" / "fmdv_refs", HOME_DIR / "fmdv_refs"]
+    return ([_SITE_ROOT / "refs" / "fmdv"]
+            + [r / "fmdv" / "fmdv_refs" for r in DB_ROOTS]
+            + [HOME_DIR / "fmdv_refs"])
 
 
 def fmdv_reflib_default() -> Path:

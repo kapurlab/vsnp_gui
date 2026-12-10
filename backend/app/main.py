@@ -140,7 +140,7 @@ def _step1_status_from_disk(stored: Any, dir_mtime: Optional[int]) -> Optional[D
     return {k: fields[k] for k in _STEP1_STATUS_FIELDS}
 
 from app.config import (
-    load_config, save_config, SITE_ROOT, TOOLS_ROOT, DB_ROOT, CONFIG_PATH,
+    load_config, save_config, SITE_ROOT, TOOLS_ROOT, DB_ROOT, DB_ROOTS, CONFIG_PATH,
     apply_site_paths, set_path_override, site_path_defaults, fmdv_reflib, fmdv_reflib_candidates,
 )
 from app.jobs import JobManager
@@ -11425,25 +11425,47 @@ def _kraken_gui_config() -> Dict[str, Any]:
         return {}
     return data if isinstance(data, dict) else {}
 
+# The size the standard build's hash.k2d carries; the umbrella grades it the
+# same way (bin/lib/requirements.py min_bytes).
+_KRAKEN_MIN_HASH = 4 * 1024 ** 3
+
+
 def _existing_site_kraken_db() -> str:
     """The reference install's conventional Kraken2 DB — but only when it is
     really there. hash.k2d is what kraken2 itself requires, so its presence is
     the honest test. Everywhere else return "" and let the caller error with
     instructions instead of pointing at a directory this site never had."""
-    cand = DB_ROOT / "kraken2" / "k2_standard_08gb"
-    return str(cand) if (cand / "hash.k2d").is_file() else ""
+    # Every root, and only a copy fit to run on. NCAH, 2026-12-10: k2_viral had
+    # been unpacked into the folder named k2_standard_08gb, so hash.k2d was
+    # there, kraken2 ran, and 0.1% of a TB sample classified -- an empty-looking
+    # result rather than an error. A copy like that must not be handed back when
+    # a good one sits in another root.
+    present = ""
+    for root in DB_ROOTS:
+        cand = root / "kraken2" / "k2_standard_08gb"
+        if not (cand / "hash.k2d").is_file():
+            continue
+        try:
+            if (cand / "hash.k2d").stat().st_size >= _KRAKEN_MIN_HASH:
+                return str(cand)
+        except OSError:
+            continue
+        present = present or str(cand)
+    return present
 
 
 def _existing_site_blast_db() -> str:
     """Site BLAST DB prefix (files <prefix>.n*), existence-guarded like the
     Kraken default. "" means: let the pipeline fall back to its own default
     ("nt", NCBI-remote) rather than a dead local path."""
-    cand = DB_ROOT / "blast" / "ref_prok_rep_genomes"
-    try:
-        has_files = any(cand.parent.glob(cand.name + ".*"))
-    except OSError:
-        has_files = False
-    return str(cand) if has_files else ""
+    for root in DB_ROOTS:
+        cand = root / "blast" / "ref_prok_rep_genomes"
+        try:
+            if any(cand.parent.glob(cand.name + ".*")):
+                return str(cand)
+        except OSError:
+            continue
+    return ""
 
 
 # Read-tag stripping identical to Kraken ID Parse's own pairing logic, so the

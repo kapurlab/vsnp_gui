@@ -1638,6 +1638,28 @@ button .elapsed,
   margin-left: 0.35em;
 }
 
+/* The arrow beside a project: shows or hides its samples. The project row
+   itself only selects. */
+button.proj-expand {
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-weight: 400;
+  padding: 0 4px;
+  margin: 0;
+  font-size: 0.75em;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 4px;
+}
+button.proj-expand:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--panel-2);
+  transform: none;
+  box-shadow: none;
+}
+
 /* Reference Editor */
 .ref-editor-card {
   background: #f6f2ec;

@@ -5522,7 +5522,7 @@ export default function App() {
   }
 
   // --- Project list inline sample browser (Kraken-GUI-style layout) -------
-  // Clicking a project expands it to list its samples beneath the name; each
+  // The arrow beside a project lists its samples beneath the name; each
   // sample expands to its Kraken results (Krona/report HTML open inline).
   async function loadProjData(project) {
     setProjData((m) => ({ ...m, [project]: { loading: true, samples: (m[project]?.samples || []), krakenDirs: (m[project]?.krakenDirs || []) } }));
@@ -5554,10 +5554,13 @@ export default function App() {
     }
   }
 
+  // The arrow beside a project shows or hides its samples, and does nothing
+  // else. Clicking the project itself only selects it (Tod, 2026-12-11: "When
+  // I click on a project, I just want it to stay on that project"): it used
+  // to open the sample list as well.
   async function toggleProjectExpand(project) {
     const willOpen = !projExpanded[project];
     setProjExpanded((m) => ({ ...m, [project]: willOpen }));
-    setSelectedProject(project);
     if (willOpen && !projData[project]) loadProjData(project);
   }
 
@@ -7897,14 +7900,23 @@ export default function App() {
                   className={`list-item ${p.name === selectedProject ? "active" : ""}`}
                   role="button"
                   tabIndex={0}
-                  onClick={() => toggleProjectExpand(p.name)}
+                  onClick={() => setSelectedProject(p.name)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") toggleProjectExpand(p.name);
+                    if (e.key === "Enter" && e.target === e.currentTarget) setSelectedProject(p.name);
                   }}
                 >
                   <div className="list-details">
                     <div className="list-title" style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-                      <span className="expand-icon" style={{ fontSize: "0.7em", color: "var(--muted)" }}>{projExpanded[p.name] ? "▾" : "▸"}</span>
+                      <button
+                        type="button"
+                        className="expand-icon proj-expand"
+                        aria-expanded={Boolean(projExpanded[p.name])}
+                        aria-label={`${projExpanded[p.name] ? "Hide" : "Show"} the samples in ${p.display_name || p.name}`}
+                        title={projExpanded[p.name] ? "Hide this project's samples" : "Show this project's samples"}
+                        onClick={(e) => { e.stopPropagation(); toggleProjectExpand(p.name); }}
+                      >
+                        {projExpanded[p.name] ? "▾" : "▸"}
+                      </button>
                       <span>{p.display_name || p.name}</span>
                       {p.scope === "shared" ? (
                         <span
@@ -12093,7 +12105,6 @@ export default function App() {
                                   }
                                 }}
                                 style={{fontSize:"0.85em", padding:"3px 26px 3px 6px"}}
-                                autoFocus
                               />
                               {vcfSourceFilter ? (
                                 <button

@@ -11,7 +11,7 @@
 //
 //   set          every VCF physically in step2/vcf_database. Cumulative and
 //                never pruned, so it is a superset of any one run.
-//   sources      what the Build tab ticks: this project's Step 1 samples
+//   sources      what the project tab ticks: this project's Step 1 samples
 //                (box 1) and each reference database panel (box 2). A run
 //                keeps what its ticked sources claim.
 //   unclaimed    in the set, claimed by no source — an old import, a VCF

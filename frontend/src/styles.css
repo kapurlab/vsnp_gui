@@ -2221,6 +2221,13 @@ th.qc-sorted .qc-sort-arrow { opacity: 1; }
   overflow: hidden;
   background: var(--panel);
 }
+/* The vcf_database sample list's heading: always on the page, no toggle. */
+.s2-list-title {
+  font-weight: 600;
+  font-size: 0.95em;
+  margin: 2px 0 6px;
+  color: var(--text);
+}
 .s2-list-panel.is-expanded {
   position: fixed;
   inset: 16px;

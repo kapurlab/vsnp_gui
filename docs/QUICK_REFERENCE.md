@@ -75,12 +75,12 @@ FASTQ Files → Step 1 (Align + Call SNPs) → QC Review → Step 2 (Build Trees
 ## 🌳 Step 2: Trees & SNP Tables
 
 ### Run Step 2
-1. **Build the comparison set** tab: Build comparison set → Run
+1. **Compare this project** tab: Run (it collects what is missing first)
 2. **Compare a list of samples** tab: paste sample names → Run
 3. Verify: Single reference (no mixed references!)
 
 ### Demo VCFs (no FASTQ)
-- Project reference **mtbc0_v1.1** → Step 2 → **More options** (box 2) → add `sample_data/vcf_lite` → **vcf_lite** appears ticked → Build comparison set → Run
+- Project reference **mtbc0_v1.1** → Step 2 → **More options** (box 2) → add `sample_data/vcf_lite` → **vcf_lite** appears ticked → Run
 - Remove it afterwards (**x** next to `vcf_lite`), or it stays ticked in every `mtbc0_v1.1` project
 - Details: [QUICKSTART.md](QUICKSTART.md), Part 3
 

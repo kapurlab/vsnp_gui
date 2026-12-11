@@ -83,8 +83,8 @@ Click **Save & Refresh**. A ✓ beside each path means it was found; the banner 
 The repo ships 8 MTBC VCFs in `sample_data/vcf_lite/`, so you can go straight to Step 2. The demo needs the `mtbc0_v1.1` reference: if it is not in the Projects panel's reference list, your vSNP3 install doesn't have it and the demo won't run.
 
 1. **Projects** → type `demo`, pick `mtbc0_v1.1` in the reference list, click **Create**, then click `demo` to select it
-2. **Step 2** → **Build the comparison set** tab → under box 2, open **More options** → enter the full path to the `sample_data/vcf_lite` folder (e.g. `/Users/you/vsnp_gui/sample_data/vcf_lite`) → **Add**. It appears in box 2 as **vcf_lite (8 samples)**, ticked
-3. **Build comparison set** → **Run**
+2. **Step 2** → **Compare this project** tab → under box 2, open **More options** → enter the full path to the `sample_data/vcf_lite` folder (e.g. `/Users/you/vsnp_gui/sample_data/vcf_lite`) → **Add**. It appears in box 2 as **vcf_lite (8 samples)**, ticked
+3. **Run** (it copies the 8 VCFs in first)
 
 You'll get a phylogenetic tree and SNP matrices in under a minute. Afterwards, click the **x** next to `vcf_lite` in box 2. Otherwise it stays ticked in every `mtbc0_v1.1` project and its 8 samples get added to your real comparisons.
 
@@ -101,8 +101,7 @@ FASTQ → Step 1 (align + call) → QC Review → Step 2 (tree + matrix)
 3. **Step 1: Grab ready-to-run samples** - Copies the downloaded FASTQs into Step 1, one folder per sample
 4. **Step 1 Run** - Aligns reads, calls SNPs (per sample)
 5. **Step 1 Results** - Review QC metrics, exclude bad samples
-6. **Step 2: Build comparison set** - Gathers the VCFs to compare into step2/vcf_database
-7. **Step 2 Run** - Build phylogenetic tree and SNP matrices
+6. **Step 2 Run** - Gathers anything missing into step2/vcf_database (Step 1 already adds each sample as it finishes), leaves out the samples excluded in Step 1 Results, and builds the phylogenetic tree and SNP matrices
 
 ### A sequence instead of reads
 

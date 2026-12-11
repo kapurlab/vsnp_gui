@@ -86,7 +86,7 @@ You should see:
 
 On first launch, you'll see a yellow **Setup required** banner.
 
-All action buttons (Grab ready-to-run samples, Run, Build comparison set, etc.) remain disabled until the two required settings are saved. The banner disappears once you've saved valid settings.
+All action buttons (Grab ready-to-run samples, Run, etc.) remain disabled until the two required settings are saved. The banner disappears once you've saved valid settings.
 
 ### Step 2.1: Fill in Settings
 
@@ -124,9 +124,9 @@ The repo ships 8 MTBC VCFs in `sample_data/vcf_lite/` (see its [README](../sampl
 3. Click **Create**
 4. Click on `demo` to select it
 
-### Step 3.2: Add the demo VCFs and build the comparison set
+### Step 3.2: Add the demo VCFs to the comparison
 
-1. Scroll to the **Step 2** section and stay on the **Build the comparison set** tab
+1. Scroll to the **Step 2** section and stay on the **Compare this project** tab
 2. Box 2 (**Reference databases to compare against**) shows `Reference: mtbc0_v1.1`. Under it, open **More options — add your own folder, copy / link, duplicate handling**
 3. Enter the full path to the `sample_data/vcf_lite` folder, e.g. `/Users/you/vsnp_gui/sample_data/vcf_lite`, and click **Add**
    - **Electron users**: click **Browse** and pick the folder instead
@@ -134,9 +134,7 @@ The repo ships 8 MTBC VCFs in `sample_data/vcf_lite/` (see its [README](../sampl
 4. Box 2 now lists **vcf_lite (8 samples)**, ticked
    - If your site has shared databases for `mtbc0_v1.1` (they are tagged **shared**), untick them for the quickest run
    - Leave box 1 (`vcf_database`) as it is. It is empty in a new project, which is fine
-5. In box 3, click **Build comparison set**
-
-You should see: `Imported 8 | Ref: mtbc0_v1.1`, and below it `This run compares 8 of the 8 VCFs in the set — ready to Run`
+You should see, under **Run**: `VCFs in set: 0 — Run first copies in 8 VCFs from the ticked reference database`. Run copies them into the project's `vcf_database` before it starts; there is no separate build step.
 
 ### Step 3.3: Run Step 2
 
@@ -217,10 +215,10 @@ After Step 1 completes, the **Step 1 Results** panel fills in by itself (click *
 ### Step 4.5: Run Step 2
 
 **All of this project's samples (the normal path):**
-1. Open the **Build the comparison set** tab
+1. Open the **Compare this project** tab
 2. Keep this project's **vcf_database** ticked
 3. Optionally tick reference databases to compare against
-4. Click **Build comparison set** → **Run**
+4. Click **Run**. It first copies in anything missing (Step 1 VCFs, the ticked databases); samples excluded in Step 1 Results are left out
 
 **Only some samples:**
 1. Open the **Compare a list of samples** tab

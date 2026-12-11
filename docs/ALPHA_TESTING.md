@@ -56,8 +56,8 @@ Then click **Save & Refresh** and check for a ✓ beside each path.
 ## 4b) Sample data (bundled VCFs)
 For Step 2 testing without FASTQs, use the 8 MTBC VCFs in `sample_data/vcf_lite/` (needs the `mtbc0_v1.1` reference):
 - Projects → create a project with reference **mtbc0_v1.1** and select it
-- Step 2 → **Build the comparison set** tab → box 2 → **More options** → enter the full path to `sample_data/vcf_lite` → **Add**
-- **vcf_lite (8 samples)** appears in box 2, ticked → **Build comparison set** → **Run**
+- Step 2 → **Compare this project** tab → box 2 → **More options** → enter the full path to `sample_data/vcf_lite` → **Add**
+- **vcf_lite (8 samples)** appears in box 2, ticked → **Run** (it copies the 8 VCFs in first)
 - Afterwards, click the **x** next to `vcf_lite` so it isn't added to other `mtbc0_v1.1` projects
 
 Full walkthrough: [QUICKSTART.md](QUICKSTART.md), Part 3.
@@ -84,13 +84,13 @@ Make sure the GUI Settings use the correct Python/venv if prompted.
 2. Add input files (Inputs → Add local FASTQ, upload, or SRA Download)
 3. Step 1: Grab ready-to-run samples → pick a reference → Run
 4. Step 1 Results: review and optionally exclude
-5. Step 2: Build comparison set → Run
+5. Step 2: Run
 6. Step 2 Results: open outputs
 
 ## Reporting issues / feedback
 Please report:
 - Exact error messages
-- Which step and button (Grab ready-to-run samples, Run, Build comparison set, Save & Refresh)
+- Which step and button (Grab ready-to-run samples, Run, Save & Refresh)
 - The project name and reference used
 - Screenshots of the panel where it failed
 

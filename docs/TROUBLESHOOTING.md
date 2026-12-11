@@ -384,13 +384,12 @@ reference.
 
 ### Issue: No VCF files found for Step 2
 
-**Symptoms:** Step 2 shows no VCFs after Build comparison set
+**Symptoms:** Step 2 shows no VCFs (`VCFs in set: 0`, and Run is disabled)
 
 **Possible causes:**
 1. Step 1 not completed
 2. No `*_zc.vcf` files in step1 directories
-3. Build comparison set not clicked yet
-4. This project's **vcf_database** box not ticked on the Build the comparison set tab
+3. This project's **vcf_database** box not ticked on the Compare this project tab, and no reference database ticked
 
 **Solution:**
 ```bash
@@ -403,7 +402,7 @@ find step1 -name "*_zc.vcf"
 ```
 
 **Check the comparison set:**
-- Step 2 → Build the comparison set → **Build comparison set**
+- Step 1 adds each sample's VCF to `step2/vcf_database/` as it finishes, and Step 2's **Run** adds any that are missing
 - Verify VCFs in `step2/vcf_database/` (`step2/vcf_source/` in projects made before the rename)
 
 ### Issue: RAxML fails to build tree

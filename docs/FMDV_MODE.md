@@ -323,7 +323,7 @@ any reference. They are edited the same way too:
   samples were placed on, one button each, and opens on the one Step 2
   compares on. In its dropdown those lineages come first and the other
   library lineages last, after the site's own references.
-- On the **Genome SNPs: build** tab, under **Compare on reference**, the
+- On the **Genome SNPs: this project** tab, under **Compare on reference**, the
   chosen lineage's defining-SNP groups, filtered positions and remove list
   are summarised, with a button into the Reference Editor.
 - **Add group**, **Filter positions** and **Remove from analysis** then
@@ -614,7 +614,7 @@ in the AHI walkthrough: the three SAT1 samples, the eight panel VCFs and
 the 39 GenBank VCFs, the same command the GUI issues), the 50 VCFs gave a
 51-taxon alignment of 2,707 positions in ten seconds. Run from the GUI
 instead, with `SAT1_genbank` ticked under Reference databases, then
-Build and Run, the pane stages the same 50 VCFs and vsnp3 forms the same
+Run, the pane stages the same 50 VCFs and vsnp3 forms the same
 groups with the same members (run `2026-11-15_09-06-36`); the six samples
 mapped to other serotypes are left out as called against another
 reference. The samples sit 0 to

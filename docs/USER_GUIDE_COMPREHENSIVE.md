@@ -650,13 +650,15 @@ Step 2 performs **multi-sample comparative analysis**:
 - Filter problematic SNP positions
 - No need to re-align reads
 
-### Step 2a: Build the comparison set
+### Step 2a: The comparison set
 
-The Step 2 pane has two tabs. Both end the same way — press **Run**.
+The Step 2 pane has two tabs. Both end the same way — press **Run**. There is no
+separate build step: Step 1 adds each sample's VCF to `step2/vcf_database/` as it
+finishes, and Run copies in anything still missing before it starts.
 
-#### Tab 1 — “Build the comparison set” (the normal path)
+#### Tab 1 — “Compare this project” (the normal path)
 
-Three numbered boxes, read top to bottom:
+Two numbered boxes, read top to bottom, then the sample list:
 
 **1. This project's samples** — ticked by default. Every finished Step 1 sample's
 `*_zc.vcf` is collected into `step2/vcf_database/`, which is the folder Step 2
@@ -666,24 +668,24 @@ automatically. Untick this only to compare the reference databases on their own.
 **2. Reference databases to compare against** (optional) — one checkbox per
 curated VCF folder that matches the project's reference (e.g. `minimum_tree`,
 `representative`), with its sample count. Tick one to place your samples against
-that panel. Unticking one leaves its samples out of the run, even if an earlier
-build already copied them into `vcf_database`. Under **More options** you can add
+that panel; Run copies its VCFs into `vcf_database` before it starts. Unticking one
+leaves its samples out of the run, even once they have been copied in. Under **More options** you can add
 your own folder of VCFs, choose copy vs link, set duplicate handling, clear the
 set, or copy the `vcf_database` path.
 
-**3. Build the comparison set** — one button. It collects the ticks from boxes 1
-and 2 into `step2/vcf_database/`. Afterwards the pane reports the set's composition
-by source, and **▼ Browse N samples** lists everything in the set (with per-sample
-exclude checkboxes).
+**N samples in vcf_database** — always on the page under the boxes: everything in
+the set, with per-sample exclude checkboxes. A sample excluded in Step 1 Results is
+already marked there. Above it the pane reports the set's composition by source, and
+under **Run** what the next run compares, including anything Run will copy in first.
 
 ##### What the tick boxes do — and what they don't do
 
 This is the one thing to be clear about:
 
 - **The ticks decide what a Run compares.** Nothing more.
-- **Build only ever adds files.** `step2/vcf_database/` is a permanent, growing
-  collection of the project's VCFs. Build copies in whatever is missing; it never
-  deletes. Pressing it twice is safe.
+- **Run only ever adds files.** `step2/vcf_database/` is a permanent, growing
+  collection of the project's VCFs. Step 1 and Run copy in whatever is missing;
+  nothing deletes from it.
 - **So unticking a source deletes nothing.** Its VCFs stay in the folder and are
   simply skipped by the next Run — dropped from the comparison via the same
   `-remove_by_name` mechanism the exclusion lists use. The pane tells you how many
@@ -1247,7 +1249,6 @@ See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for detailed solutions to:
 - [ ] Run Step 1
 - [ ] Review Step 1 Results (QC)
 - [ ] Exclude poor quality samples
-- [ ] Click Build comparison set in Step 2
 - [ ] Verify reference lock (single reference)
 - [ ] Run Step 2
 - [ ] Review SNP matrices

@@ -1178,7 +1178,9 @@ export default function App() {
   const [vcfSourceFilter, setVcfSourceFilter] = useState("");
   // The sample list's filter box, so its clear button can hand focus back.
   const vcfSourceFilterRef = useRef(null);
-  const [vcfSourceOpen, setVcfSourceOpen] = useState(false);
+  // The vcf_database sample list is always on the page (it used to sit behind
+  // a "Browse N samples" toggle); kept as a name so the code reads as before.
+  const vcfSourceOpen = true;
   // Rows of the Step 2 sample list opened to show everything (SampleDetail).
   const [step2OpenRows, setStep2OpenRows] = useState(() => new Set());
   // The sample list itself, so a group chosen elsewhere can bring it into view.
@@ -2016,6 +2018,21 @@ export default function App() {
     [step2RunSelection, step2Blocked, step2BuildExcluded, step2QcExcluded, step2PanelAccessions]
   );
 
+  // VCFs Run copies in before it compares: the ticked reference databases'
+  // samples that are not in vcf_database yet. There is no Build button, so
+  // the pane counts them rather than leave them to appear only once Run starts.
+  const step2PendingDbAdds = useMemo(() => {
+    const wantDbs = step2Mode === "list" ? step2ListIncludeDbs : true;
+    if (!wantDbs) return 0;
+    const have = new Set(step2SetSamples);
+    const add = new Set();
+    step2AvailablePanels.forEach((p) => {
+      if (!p.enabled) return;
+      (p.samples || []).forEach((x) => { if (!have.has(x)) add.add(x); });
+    });
+    return add.size;
+  }, [step2Mode, step2ListIncludeDbs, step2SetSamples, step2AvailablePanels]);
+
   // Samples carried by more than one file in vcf_database that this run would
   // compare. The backend flags these per row; choosing between two files would
   // decide the science by directory order, so dispatch refuses them — but only
@@ -2096,7 +2113,6 @@ export default function App() {
     body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", onKey); body.style.overflow = before; };
   }, [step2ListExpandedShown]);
-  useEffect(() => { if (!vcfSourceOpen) setStep2ListExpanded(false); }, [vcfSourceOpen]);
   useEffect(() => { setStep2ListExpanded(false); }, [selectedProject]);
 
   // The expanded pane: Esc puts it back, the page behind it stays still. Only
@@ -2296,14 +2312,20 @@ export default function App() {
       // box 0. "Choose one in the Projects panel" sent people to a control
       // that is not how this mode works (Ames HPC, 2026-11-20).
       if (fmdvOn) {
-        return "Choose the lineage to compare on first: box 0, “Compare on reference”, at the top of the Genome SNPs: build tab.";
+        return "Choose the lineage to compare on first: box 0, “Compare on reference”, at the top of the Genome SNPs: this project tab.";
       }
       // There is no control in the Projects panel to set one after creation:
       // Step 1 records the reference chosen under Reference when it runs.
       return "This project has no reference yet. Choose one under Reference in Step 1 and run Step 1: that records it.";
     }
     const inSet = step2VcfCount > 0 || Boolean(selected && selected.step2_vcfs > 0);
-    if (!inSet) return "The comparison set is empty — press Build comparison set above.";
+    // Run gathers the set itself, so an empty folder holds Run back only when
+    // there is nothing to gather either.
+    const canGather = step2PendingDbAdds > 0
+      || ((step2Mode === "list" || step2UseVcfDb) && step1Status.some((x) => x.status === "complete"));
+    if (!inSet && !canGather) {
+      return "Nothing to compare yet: run Step 1 first, or tick a reference database in box 2 that holds VCFs for this reference.";
+    }
     // A run sends what the list holds, and the list's Step 1 exclusions REPLACE
     // the stored ones: a Run clicked before they arrived, or after they failed,
     // compared samples the list would have shown as held back.
@@ -2318,7 +2340,7 @@ export default function App() {
       return `Still reading ${joinWords(waiting.map((k) => STEP2_LOAD_LABELS[k]))}; `
         + "Run waits so that it compares what the sample list shows.";
     }
-    if (step2VcfCount > 0 && step2RunSelection.keep.size === 0) {
+    if (step2VcfCount > 0 && step2RunSelection.keep.size === 0 && step2PendingDbAdds === 0) {
       return step2Mode === "list"
         ? "None of the pasted sample names matched a sample in the comparison set."
         : "No source is ticked, so this run would compare nothing — tick this project's samples (box 1) and/or a reference database (box 2).";
@@ -2336,7 +2358,7 @@ export default function App() {
     // Sources are ticked but every sample they name is excluded (Step 1 Results,
     // the build list, or the reference blocklist). vsnp3 would be handed an
     // empty -wd, so say which stack of ticks is cancelling the other.
-    if (step2VcfCount > 0 && step2ComparisonSamples.length === 0) {
+    if (step2VcfCount > 0 && step2ComparisonSamples.length === 0 && step2PendingDbAdds === 0) {
       return "Every sample this run would compare is excluded — clear some exclusions in Step 1 Results or in the sample list below.";
     }
     // A mixed set is not a warning, it is a wrong answer: VCFs called against
@@ -2373,7 +2395,7 @@ export default function App() {
     selectedProject, settingsReady, reference, projectReference, selected,
     step2VcfCount, step2RunSelection, step2ComparisonSamples, step2Mode,
     step2RefAudit, step2RefAuditBusy, step2AmbiguousSamples, vcfsFolderName, step2Load,
-      fmdvOn, fmdvInfo, refLock,
+      fmdvOn, fmdvInfo, refLock, step2PendingDbAdds, step2UseVcfDb, step1Status,
   ]);
 
   // The samples the browse list hides: physically in vcf_database, but left out
@@ -3764,7 +3786,6 @@ export default function App() {
     setStep2DupProject(0);
     setVcfSourceSamples([]);
     setVcfSourceFilter("");
-    setVcfSourceOpen(false);
     setVcfSourceOnly("");
     setStep2ListExpanded(false);
     // Nothing of the last project's remove list, exclusions or metadata names
@@ -5091,7 +5112,6 @@ export default function App() {
       return;
     }
     setVcfSourceFilter(group);
-    setVcfSourceOpen(true);
     setTimeout(() => {
       if (step2ListRef.current) step2ListRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 60);
@@ -5964,9 +5984,9 @@ export default function App() {
   }
 
   // `folders` is the database list to build from. Build passes the list it
-  // just fetched; the state copy can be a tick behind (see buildComparisonSet).
-  async function importVcfs(folders = vcfDbFolders) {
-    if (!selectedProject || !settingsReady) return;
+  // just fetched; the state copy can be a tick behind (see gatherComparisonSet).
+  async function importVcfs(folders = vcfDbFolders, { quiet = false } = {}) {
+    if (!selectedProject || !settingsReady) return false;
     // Auto-populate from enabled vcfDbFolders matching the selected reference.
     // The picker UI already filters to importReference for display, but the
     // underlying state holds every shared+user DB. Without the reference
@@ -5985,14 +6005,12 @@ export default function App() {
     // mysterious "Mismatched 57" the user didn't ask for).
     const sources = allPaths;
     if (!sources.length) {
-      // Step 1 samples come in via the Collect button, not Build — so Build
-      // needs at least one reference / external source to do anything.
-      setImportStatus("Add at least one reference / external VCF source. (Step 1 samples are added via the Collect button in the Step 1 pane.)");
-      return;
+      if (!quiet) setImportStatus("Add at least one reference / external VCF source. (Step 1 samples are added via the Collect button in the Step 1 pane.)");
+      return true;
     }
     if (!importReference) {
       setImportStatus("Reference is required");
-      return;
+      return false;
     }
     setImportStatus("");
     const payload = {
@@ -6015,7 +6033,7 @@ export default function App() {
       const data = await res.json();
       if (data.detail && data.detail.startsWith("Large import")) {
         const ok = (await askOnPage({ okLabel: "Continue", message: `${data.detail} Continue?` }));
-        if (!ok) return;
+        if (!ok) { setImportStatus("Cancelled: the reference databases were not copied in."); return false; }
         payload.confirm_large = true;
         res = await fetch(`${API_BASE}/api/projects/${selectedProject}/import-vcfs`, {
           method: "POST",
@@ -6025,13 +6043,12 @@ export default function App() {
         if (!res.ok) {
           const retry = await res.json();
           setImportStatus(`Import failed: ${retry.detail || res.statusText}`);
-          return;
+          return false;
         }
       } else {
         setImportStatus(`Import failed: ${data.detail || res.statusText}`);
-        return;
+        return false;
       }
-      return;
     }
     const data = await res.json();
     setImportMismatchReport(data.mismatch_report || "");
@@ -6068,6 +6085,9 @@ export default function App() {
     setImportStatus(parts.join(" | "));
     setImportProjectLock(selectedProject);
     setStep2BuiltAt(new Date().toISOString());
+    // Run reads the set itself next, and refreshes the pane once it has
+    // started: re-reading the projects here would hold the Run back.
+    if (quiet) return true;
     await refreshProjects();
     await loadVcfSourceSamples();
     // Build only refreshes step2VcfCount (via loadVcfSourceSamples). The
@@ -6078,6 +6098,7 @@ export default function App() {
     // "N excluded in Step 1" from a prior state). Refresh them here so the note
     // reflects the set that was just built.
     await loadStep2Outputs();
+    return true;
   }
 
   async function step1Setup() {
@@ -6150,7 +6171,7 @@ export default function App() {
     step1DispatchingRef.current = true;
     const refValue = effectiveRef === "__auto__" ? null : effectiveRef;
     setStep1StatusError("");
-    setStep2SetupMsg("Step 1 rerun started. Rebuild Step 2 VCF set before running Step 2.");
+    setStep2SetupMsg("Step 1 rerun started: its VCFs are added to the comparison set as each sample finishes.");
     setStep2BuiltAt("");
     setStep2VcfCount(0);
     setStep2Composition([]);
@@ -6350,10 +6371,24 @@ export default function App() {
     await loadQuarantine();
   }
 
-  async function step2Setup() {
-    if (!selectedProject || !settingsReady) return;
-    const res = await fetch(`${API_BASE}/api/projects/${selectedProject}/step2/setup`, { method: "POST" });
-    if (res.ok) {
+  // Refresh this project's Step 1 VCFs in vcf_database (VCF edits applied).
+  // `reload: false` (Run's own gathering) skips the whole-page reload, which
+  // on a cold HPC filesystem can take minutes. Returns whether it worked.
+  async function step2Setup({ reload = true } = {}) {
+    if (!selectedProject || !settingsReady) return false;
+    let res;
+    try {
+      res = await fetch(`${API_BASE}/api/projects/${selectedProject}/step2/setup`, { method: "POST" });
+    } catch (e) {
+      setStep2SetupMsg(`Could not collect this project's Step 1 VCFs: ${e.message || "network error"}`);
+      return false;
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      setStep2SetupMsg(`Could not collect this project's Step 1 VCFs: ${err.detail || res.status}`);
+      return false;
+    }
+    {
       const data = await res.json();
       const total = data.total ?? data.linked ?? 0;
       const excluded = data.excluded ?? data.skipped_excluded ?? 0;
@@ -6382,20 +6417,43 @@ export default function App() {
             : "")
       );
     }
-    await loadAll();
+    if (reload) await loadAll();
+    return true;
   }
 
-  // The Build tab's one button: collect this project's Step 1 VCFs (box 1) and
-  // add the ticked reference databases (box 2), in that order, so the set is
-  // built the way the pane reads top to bottom. Either half can be skipped —
-  // unticking vcf_database compares the reference databases alone, and ticking
-  // no database compares the project alone.
-  async function buildComparisonSet() {
-    if (!selectedProject || !settingsReady) return;
-    // Ask the backend which databases are ticked instead of trusting the
-    // page's copy. A tick is saved by its own request, and Build pressed
-    // right behind it read the list from before the tick, so the database
-    // just ticked added nothing until Build was pressed a second time.
+  // The set Run compares, gathered by Run itself (there is no Build button):
+  // this project's Step 1 VCFs refreshed into vcf_database (box 1), then the
+  // ticked reference databases (box 2) copied in where any of their VCFs are
+  // missing. Step 1 already adds its VCFs as each run ends; this catches what
+  // it could not (a run made elsewhere, a VCF edit). Returns the folder's rows
+  // as they now stand, or null when it could not (the reason is on the page).
+  async function fetchStep2SetRows(proj) {
+    try {
+      const r = await fetch(`${API_BASE}/api/projects/${proj}/step2/vcf_database/samples`);
+      if (!r.ok) {
+        setStep2SetupMsg(`Could not read ${vcfsFolderName || "vcf_database"} (${r.status}).`);
+        return null;
+      }
+      return await r.json();
+    } catch (e) {
+      setStep2SetupMsg(`Could not read ${vcfsFolderName || "vcf_database"}: ${e.message || "network error"}`);
+      return null;
+    }
+  }
+
+  async function gatherComparisonSet() {
+    const proj = selectedProject;
+    const wantProject = step2Mode === "list" || step2UseVcfDb;
+    const wantDbs = step2Mode === "list" ? step2ListIncludeDbs : true;
+    if (wantProject) {
+      setStep2SetupMsg("Gathering the comparison set: this project's Step 1 VCFs…");
+      if (!(await step2Setup({ reload: false }))) return null;
+      if (selectedProjectRef.current !== proj) return null;
+    }
+    let rows = await fetchStep2SetRows(proj);
+    if (!rows || !wantDbs) return rows;
+    // Ask the backend which databases are ticked: a tick is saved by its own
+    // request, and one made just before Run must count.
     let folders = vcfDbFolders;
     try {
       const res = await fetch(`${API_BASE}/api/vcf-db-folders`);
@@ -6403,26 +6461,44 @@ export default function App() {
         folders = (await res.json()) || [];
         setVcfDbFolders(folders);
       }
-    } catch (e) {
-      // Unreachable backend: fall through with the page's list; the import
-      // call below reports the failure.
+    } catch { /* the page's list stands in */ }
+    const ticked = folders.filter((f) => f.enabled !== false && (f.reference || "") === importReference);
+    const have = new Set(rows.map((r) => r.sample));
+    // A database whose sample list could not be read is copied in anyway:
+    // the copy is idempotent, and leaving it out would drop it silently.
+    const missing = ticked.some((f) => {
+      const names = step2PanelSamples[f.path];
+      return !names || names.some((n) => !have.has(n));
+    });
+    if (missing || parseAccessions(importSourcesText).length) {
+      setStep2SetupMsg("Gathering the comparison set: copying in the ticked reference databases…");
+      if (!(await importVcfs(folders, { quiet: true }))) return null;
+      if (selectedProjectRef.current !== proj) return null;
+      rows = await fetchStep2SetRows(proj);
     }
-    const dbPaths = folders
-      .filter((f) => f.enabled !== false && (f.reference || "") === importReference)
-      .map((f) => f.path);
-    if (!step2UseVcfDb && !dbPaths.length && !parseAccessions(importSourcesText).length) {
-      setImportStatus("Nothing selected — tick this project's samples, a reference database, or both.");
-      return;
-    }
-    setImportStatus("");
-    if (step2UseVcfDb) await step2Setup();
-    if (dbPaths.length || parseAccessions(importSourcesText).length) {
-      await importVcfs(folders);
-    } else {
-      setStep2BuiltAt(new Date().toISOString());
-      await loadVcfSourceSamples();
-      await loadStep2Outputs();
-    }
+    return rows;
+  }
+
+  // What a Run started now compares, worked out from the rows just gathered
+  // rather than from what the page last read: the same arithmetic as the
+  // pane's own memos (step2Selection.js), fed the fresh set.
+  function freshStep2Selection(rows) {
+    const setSamples = rows.map((r) => r.sample);
+    const projectSamples = new Set(step1Status.map((x) => x.sample));
+    rows.forEach((r) => { if (r.source_type === "step1") projectSamples.add(r.sample); });
+    const projectSamplesInSet = setSamples.filter((x) => projectSamples.has(x));
+    const listRes = resolveList(step2ListText, projectSamplesInSet, step2NameCounterparts);
+    const sel = selectStep2Run({
+      setSamples, projectSamples, projectSamplesInSet,
+      panels: step2AvailablePanels, useVcfDb: step2UseVcfDb, mode: step2Mode,
+      listKeep: listRes.keep, listIncludeDbs: step2ListIncludeDbs,
+    });
+    const blocked = resolveBlocklist(rows, step2Blocklist, step2BlocklistWhere).blocked;
+    const compare = comparisonSamples(sel.keep, {
+      blocklist: blocked, step1Excluded: step2QcExcluded,
+      buildExcluded: step2BuildExcluded, panelAccessions: step2PanelAccessions,
+    });
+    return { sel, compare };
   }
 
   async function step2Clear() {
@@ -6440,8 +6516,7 @@ export default function App() {
       setVcfSourceSamples([]);
       setStep2RefAudit(null);
       setVcfSourceFilter("");
-      setVcfSourceOpen(false);
-      setStep2Outputs([]);
+        setStep2Outputs([]);
       setStep2Groups([]);
       setStep2OutputsError("");
       await loadAll();
@@ -6464,13 +6539,35 @@ export default function App() {
     // whole database (or nothing at all). A resume is exempt: its comparison set
     // was fixed when the VCFs were staged, and it is those copies vsnp3 reads —
     // today's ticks say nothing about it.
-    if (!resumeRunId && step2SetSamples.length && step2ComparisonSamples.length === 0) {
-      askOnPage({ notice: true, message: step2Mode === "list"
-          ? "None of the pasted sample names matched a sample in this project. Nothing to compare."
-          : step2RunSelection.keep.size === 0
+    //
+    // There is no Build button: Run gathers the set itself first (this
+    // project's Step 1 VCFs, then the ticked reference databases), and works
+    // out what it compares from the folder as it now stands. A resume skips
+    // all of it — its VCFs were staged when it was first started.
+    let fresh = null;
+    if (!resumeRunId) {
+      setStep2Running(true);
+      setStep2RunDir("");
+      const proj = selectedProject;
+      const rows = await gatherComparisonSet();
+      if (!rows || selectedProjectRef.current !== proj) { setStep2Running(false); return; }
+      setVcfSourceSamples(rows);
+      loadStep2Outputs();
+      fresh = freshStep2Selection(rows);
+      if (fresh.compare.length === 0) {
+        setStep2Running(false);
+        setStep2SetupMsg("");
+        askOnPage({ notice: true, message: !rows.length
+            ? "There is nothing to compare yet: this project has no finished Step 1 sample, and no ticked reference database holds VCFs for this reference."
+          : step2Mode === "list"
+            ? "None of the pasted sample names matched a sample in this project. Nothing to compare."
+          : fresh.sel.noSourceTicked
             ? "No sources are ticked, so there is nothing to compare. Tick this project's samples and/or a reference database."
-            : "Every sample the ticked sources name is excluded (Step 1 Results, the build list, or the reference blocklist), so there is nothing to compare." });
-      return;
+          : fresh.sel.keep.size === 0
+            ? "The ticked sources hold no VCFs for this reference, so there is nothing to compare."
+            : "Every sample the ticked sources name is excluded (Step 1 Results, the sample list, or the reference's remove list), so there is nothing to compare." });
+        return;
+      }
     }
     // Instant feedback: flip the button to a disabled "Running…" state and post
     // a starting message BEFORE the async POST so the click clearly registers.
@@ -6495,7 +6592,7 @@ export default function App() {
     // sources / pasted list leave out). The selection is deliberately NOT
     // persisted into the tier C store: it describes this run only, and the
     // cumulative database keeps every VCF either way.
-    const selectionExclude = step2RunSelection.leaveOut;
+    const selectionExclude = fresh ? fresh.sel.leaveOut : step2RunSelection.leaveOut;
     const uiExclude = Array.from(new Set([
       ...Object.keys(step2BuildExcluded).filter((k) => step2BuildExcluded[k]),
       ...Object.keys(step2QcExcluded).filter((k) => step2QcExcluded[k]),
@@ -6555,7 +6652,7 @@ export default function App() {
           // could not see was never excluded and joined every run. The tiers
           // below still travel — they maintain their stores and still feed
           // vsnp3's -remove_by_name — but they no longer define the run.
-          include: step2ComparisonSamples,
+          include: fresh ? fresh.compare : step2ComparisonSamples,
           step1_exclude: Object.keys(step2QcExcluded).filter((k) => step2QcExcluded[k]),
           build_exclude: Array.from(new Set([
             ...Object.keys(step2BuildExcluded).filter((k) => step2BuildExcluded[k]),
@@ -7327,7 +7424,7 @@ export default function App() {
       if (step2Mode === "build" && step2UseVcfDb) {
         await step2Setup();
       } else {
-        setStep2SetupMsg(data.vcf_database?.message || "Patched VCF created. Rebuild the Step 2 VCF set to use it.");
+        setStep2SetupMsg(data.vcf_database?.message || "Patched VCF created. The next Step 2 Run uses it.");
       }
       await loadStep2Outputs();
     }
@@ -9753,7 +9850,7 @@ export default function App() {
                         : ""}.{" "}
                       Collect never overwrites a VCF this project's Step 1 did not produce, and that
                       includes putting a VCF edit over it. Usually a reference database's copy of the same
-                      public accession, imported by an earlier Build. To compare your own call, delete that
+                      public accession, copied in for a ticked reference database. To compare your own call, delete that
                       sample's VCF from the folder and Collect again.
                     </div>
                   ) : null}
@@ -10909,9 +11006,9 @@ export default function App() {
                     Nothing is written over your original VCF. The edit goes to a separate
                     <code> vcf_edits/</code> copy beside the sample, is appended to
                     <code> &lt;sample&gt;_patchlog.jsonl</code>, and is stamped into the patched
-                    file’s own VCF header — so it stays visible after Build copies that file
-                    into <strong>{vcfsFolderName || "vcf_database"}</strong>. Build then prefers the
-                    edited copy for every later Step 2 run.
+                    file’s own VCF header — so it stays visible after it is copied into{" "}
+                    <strong>{vcfsFolderName || "vcf_database"}</strong>. Every later Step 2 Run uses the
+                    edited copy.
                   </p>
                 </div>
               </details>
@@ -10937,7 +11034,7 @@ export default function App() {
             <div className="block">
               <p className="muted" style={{marginTop:0, marginBottom:"0.5em", fontSize:"0.85em"}}>
                 Step 2 compares a set of VCFs to build the SNP matrix and tree. Tick the sources that go
-                into the comparison, build the set, then Run.
+                into the comparison, then Run.
               </p>
               <div className="mode-toggle">
                 {fmdvOn ? (
@@ -10953,7 +11050,7 @@ export default function App() {
                   className={step2Mode === "build" ? "active" : ""}
                   onClick={() => setStep2Mode("build")}
                 >
-                  {fmdvOn ? "Genome SNPs: build" : "Build the comparison set"}
+                  {fmdvOn ? "Genome SNPs: this project" : "Compare this project"}
                 </button>
                 <button
                   className={step2Mode === "list" ? "active" : ""}
@@ -10973,7 +11070,7 @@ export default function App() {
                   ? "Start here: what each sample is — its serotype, topotype and lineage — and where it sits among published FMDV strains. Each sample's VP1 gene is compared against thousands of published VP1 sequences; the closest matches name the strain and go into a family tree with it. No reference is chosen and nothing is mapped: this works across serotypes. Genome SNPs, on the next tab, is the finer comparison for samples already known to share one lineage."
                   : step2Mode === "build"
                   ? "The normal path: this project's own samples, plus any reference database you want them compared against."
-                  : "Paste sample names to compare just those samples out of this project — optionally alongside the reference databases ticked on the Build tab."}
+                  : `Paste sample names to compare just those samples out of this project — optionally alongside the reference databases ticked on the ${fmdvOn ? "Genome SNPs: this project" : "Compare this project"} tab.`}
               </p>
             </div>
 
@@ -10992,7 +11089,7 @@ export default function App() {
             ) : step2Mode === "build" ? (
               <div className="block">
                 {fmdvOn ? (
-                  <div className="step2-src" title="In FMDV mode each sample was mapped to its own lineage reference. A comparison is made on one reference at a time; Build collects only that reference's VCFs and Run refuses a mixed set.">
+                  <div className="step2-src" title="In FMDV mode each sample was mapped to its own lineage reference. A comparison is made on one reference at a time; Run collects only that reference's VCFs and refuses a mixed set.">
                     <div className="step2-src-head">
                       <span className="step2-src-num">0</span>
                       Compare on reference
@@ -11083,10 +11180,10 @@ export default function App() {
                     <span className="step2-src-tag">this project</span>
                   </label>
                   <div className="step2-src-hint">
-                    Every Step 1 sample that finished is copied into this project's{" "}
-                    <strong>{vcfsFolderName || "vcf_database"}</strong> folder, which is what Step 2 reads.
-                    <strong> Build</strong> (box 3) does that copying for you, and anything you excluded in
-                    Step 1 Results is kept out of the comparison automatically. Leave this ticked unless you
+                    Every Step 1 sample that finishes is copied into this project's{" "}
+                    <strong>{vcfsFolderName || "vcf_database"}</strong> folder, which is what Step 2 reads, and
+                    <strong> Run</strong> adds any that are missing before it starts. Anything you excluded in
+                    Step 1 Results is left out of the comparison automatically. Leave this ticked unless you
                     want to compare the reference databases on their own.
                   </div>
                   {renamedNote}
@@ -11100,7 +11197,7 @@ export default function App() {
                     <span
                       className="help-icon"
                       style={{marginLeft:"6px"}}
-                      data-tooltip="A curated folder of *_zc.vcf / *_zc.vcf.gz files for one reference — e.g. a minimum tree or a representative panel. Shared databases are managed on the server; add your own under More options. Ticking one adds its VCFs to the comparison; unticking one leaves its samples out, even if an earlier build already copied them in."
+                      data-tooltip="A curated folder of *_zc.vcf / *_zc.vcf.gz files for one reference — e.g. a minimum tree or a representative panel. Shared databases are managed on the server; add your own under More options. Ticking one adds its VCFs to the comparison; unticking one leaves its samples out, even once Run has copied them in. Run copies in a ticked database's VCFs before it starts."
                     >
                       ?
                     </span>
@@ -11297,34 +11394,18 @@ export default function App() {
                 </div>
 
                 <div className="step2-src">
-                  <div className="step2-src-head">
-                    <span className="step2-src-num">3</span>
-                    Build the comparison set
-                  </div>
-                  <div className="step2-src-row">
-                    <BusyButton
-                      onClick={buildComparisonSet}
-                      disabled={!selectedProject || !settingsReady}
-                      busyLabel="Building…"
-                      title="Collect this project's Step 1 VCFs and add the ticked reference databases into step2/vcf_database"
-                    >
-                      Build comparison set
-                    </BusyButton>
-                  </div>
-                  <div className="step2-src-hint">
-                    Collects the ticks above into <strong>step2/vcf_database</strong>, then press
-                    {" "}<strong>Run</strong>.
-                  </div>
-                  <div className="step2-callout">
-                    <p><strong>What the tick boxes do — and what they don't do.</strong></p>
+                  <div className="step2-callout" style={{marginTop:0}}>
+                    <p><strong>What the tick boxes do — and what they don&apos;t do.</strong></p>
                     <p>
-                      <strong>They decide what this run compares.</strong> Nothing more.
+                      <strong>They decide what the next Run compares.</strong> Nothing more. A sample excluded in
+                      Step 1 Results, or ticked out in the list below, is left out the same way.
                     </p>
                     <p>
-                      <strong>Build only ever adds files.</strong> The{" "}
+                      <strong>Run only ever adds files.</strong> The{" "}
                       <strong>{vcfsFolderName || "vcf_database"}</strong> folder is a permanent, growing
-                      collection of this project's VCFs: Build copies in whatever is missing and never deletes
-                      anything. Pressing it twice is safe.
+                      collection of this project&apos;s VCFs: Step 1 adds each sample as it finishes, and Run
+                      copies in whatever else is missing (the ticked reference databases) before it starts.
+                      Nothing is ever deleted from it.
                     </p>
                     <p>
                       <strong>So unticking a source deletes nothing.</strong> Its VCFs stay in the folder — they
@@ -11336,7 +11417,7 @@ export default function App() {
                   {step2Composition.length > 0 && (
                     <div
                       className="note"
-                      title="Where the comparison-set VCFs come from. Each VCF is counted once, under the first database (in order) whose panel contains it; whatever no panel claims is this project's own vcf_database samples. Counts sum to the comparison total. Re-derived on every Build and Refresh."
+                      title="Where the comparison-set VCFs come from. Each VCF is counted once, under the first database (in order) whose panel contains it; whatever no panel claims is this project's own vcf_database samples. Counts sum to the comparison total. Read again whenever the set changes."
                     >
                       Comparison set by source:
                       {step2Composition.map((c, i) => (
@@ -11361,7 +11442,6 @@ export default function App() {
                           {" "}· also in this project's Step 1: <strong>{step2DupProject}</strong>
                         </span>
                       ) : null}
-                      {step2BuiltAt ? ` • Built at: ${step2BuiltAt}` : ""}
                     </div>
                   )}
                   {step2RunSelection.noSourceTicked ? (
@@ -11494,9 +11574,9 @@ export default function App() {
                       every case of that as “matched more than one sample”. Read it before you press Run.
                     </p>
                     <p>
-                      Only samples that are in <strong>this project</strong> and already collected into{" "}
-                      <strong>{vcfsFolderName || "vcf_database"}</strong> can match — build the set on the Build
-                      tab first. Names that match nothing are listed in box 3 and ignored. Nothing is added to or
+                      Only samples that are in <strong>this project</strong> and in{" "}
+                      <strong>{vcfsFolderName || "vcf_database"}</strong> can match: Step 1 adds each sample there
+                      as it finishes. Names that match nothing are listed in box 3 and ignored. Nothing is added to or
                       removed from the folder; the samples you don't list are simply left out of this run.
                     </p>
                   </div>
@@ -11515,7 +11595,7 @@ export default function App() {
                       onChange={(e) => setStep2ListIncludeDbs(e.target.checked)}
                     />
                     <span style={{flex:1}}>
-                      Also include the reference databases ticked on the Build tab
+                      Also include the reference databases ticked on the {fmdvOn ? "Genome SNPs: this project" : "Compare this project"} tab
                       <span className="muted" style={{marginLeft:"6px"}}>
                         ({step2AvailablePanels.filter((p) => p.enabled).map((p) => p.name).join(", ") || "none ticked"})
                       </span>
@@ -11523,7 +11603,8 @@ export default function App() {
                   </label>
                   <div className="step2-src-hint">
                     Leave this off to compare your listed samples on their own. Turn it on to place them in a
-                    known panel — the same databases, ticked in box 2 of the Build tab.
+                    known panel — the same databases, ticked in box 2 of the{" "}
+                    {fmdvOn ? "Genome SNPs: this project" : "Compare this project"} tab. Run copies them in first.
                   </div>
                 </div>
 
@@ -11648,7 +11729,7 @@ export default function App() {
                       {importCollisions.samples.length === 1 ? "" : "s"} arrived under a name already in{" "}
                       <code>{vcfsFolderName || "vcf_database"}</code> with <em>different variant calls</em>.
                     </strong>{" "}
-                    Build never overwrites, so the copy that was already there is the one being compared and the
+                    Copying in never overwrites, so the copy that was already there is the one being compared and the
                     new one was skipped. (Same accession, same calls, different header — the usual case — is not
                     counted here.){" "}
                     {importCollisions.samples.slice(0, 10).join(", ")}
@@ -11661,7 +11742,7 @@ export default function App() {
                         {importCollisions.dbWins.slice(0, 10).join(", ")}
                         {importCollisions.dbWins.length > 10 ? `, +${importCollisions.dbWins.length - 10} more` : ""}.
                         {" "}To compare your own call instead, delete that sample's VCF from{" "}
-                        {vcfsFolderName || "vcf_database"} and Build again.
+                        {vcfsFolderName || "vcf_database"} and Run again.
                       </div>
                     ) : (
                       <div style={{marginTop:"4px"}} className="muted">
@@ -11699,12 +11780,7 @@ export default function App() {
                         </div>
                       ) : null
                     ) : (
-                    <button
-                      className="ghost action"
-                      onClick={() => { setVcfSourceOpen(o => !o); setVcfSourceFilter(""); setVcfSourceOnly(""); }}
-                      style={{fontSize:"0.85em"}}
-                    >
-                      {vcfSourceOpen ? "▲ Hide" : "▼ Browse"}{" "}
+                    <div className="s2-list-title">
                       {/* Samples, not files: step2LeftOutSet holds NAMES, so
                           subtracting it from a file count mixed units the moment
                           one sample had two files in the folder. */}
@@ -11714,7 +11790,7 @@ export default function App() {
                       {step2LeftOutSet.size > 0 && !vcfSourceShowLeftOut
                         ? "samples from this run's ticked sources"
                         : `samples in ${vcfsFolderName || "vcf_database"}`}
-                    </button>
+                    </div>
                     )}
                     {!(vcfSourceOpen && vcfSourceSamples.length > 0)
                       && (vcfSourceSamples.length > 0 || step2LoadFailed.samples) ? (
@@ -12409,7 +12485,7 @@ export default function App() {
                     {(step2RefAudit.db_references || []).length} lineage references, which is what FMDV mode
                     does: Step 1 maps each sample to its nearest lineage. Whole-genome SNPs compare{" "}
                     <strong>one lineage at a time</strong>. Choose it in box 0, &ldquo;Compare on reference&rdquo;,
-                    at the top of the <strong>Genome SNPs: build</strong> tab; the samples on other references are
+                    at the top of the <strong>Genome SNPs: this project</strong> tab; the samples on other references are
                     left out of that run, and you can run again for another lineage.
                     {(() => {
                       const rows = Object.entries(refLock.samples_by_reference || {})
@@ -12533,7 +12609,7 @@ export default function App() {
                         {step2RefAudit.project_reference} run at all.</strong>{" "}
                         Nothing here can fix {step2RefAudit.unusable.length === 1 ? "it" : "them"}:{" "}
                         {step2RefAudit.unusable.length === 1 ? "it" : "they"} must be re-run against{" "}
-                        {step2RefAudit.project_reference} or removed from the project. Build leaves
+                        {step2RefAudit.project_reference} or removed from the project. Run leaves
                         {step2RefAudit.unusable.length === 1 ? " it" : " them"} out of the comparison set from
                         now on, and this list stays here once{" "}
                         {step2RefAudit.unusable.length === 1 ? "its VCF has" : "their VCFs have"} been
@@ -12555,8 +12631,8 @@ export default function App() {
                             className="ghost small"
                             busyLabel="Dismissing…"
                             title={"Dismisses these for good: they stop being reported here, and a later "
-                                   + "Build will not bring them back. No VCF, sample or run is touched — "
-                                   + "Build still keeps them out of the comparison set, because their "
+                                   + "Run will not bring them back. No VCF, sample or run is touched — "
+                                   + "Run still keeps them out of the comparison set, because their "
                                    + "reference cannot be compared with the rest."}
                             onClick={() => fixStep2References("forget", step2RefAudit.unusable)}
                           >
@@ -12712,7 +12788,7 @@ export default function App() {
               ) : null}
               {step2SetupMsg ? (
                 <div className="note muted" style={{ fontSize: "0.85em" }}>
-                  Last Build — {step2SetupMsg}
+                  {step2SetupMsg}{step2SetupMsg.endsWith("…") ? <> <Elapsed /></> : null}
                 </div>
               ) : null}
               <div className="note">
@@ -12723,7 +12799,23 @@ export default function App() {
                   const inSet = (typeof step2VcfCount === "number" && step2VcfCount > 0)
                     ? step2VcfCount
                     : (selected ? selected.step2_vcfs || 0 : 0);
-                  if (!inSet) return selected ? `VCFs in set: ${inSet}` : "";
+                  // What Run copies in before it compares (there is no Build).
+                  const pending = step2PendingDbAdds > 0
+                    ? ` · Run first copies in ${step2PendingDbAdds} VCF${step2PendingDbAdds === 1 ? "" : "s"} from the ticked reference database${step2AvailablePanels.filter((p) => p.enabled).length === 1 ? "" : "s"}`
+                    : "";
+                  if (!inSet) {
+                    if (!selected) return "";
+                    const gather = [
+                      (step2Mode === "list" || step2UseVcfDb) && step1Status.some((x) => x.status === "complete")
+                        ? "collects this project's Step 1 VCFs" : "",
+                      step2PendingDbAdds > 0
+                        ? `copies in ${step2PendingDbAdds} VCF${step2PendingDbAdds === 1 ? "" : "s"} from the ticked reference database${step2AvailablePanels.filter((p) => p.enabled).length === 1 ? "" : "s"}`
+                        : "",
+                    ].filter(Boolean);
+                    return gather.length && !step2RunBlock
+                      ? `VCFs in set: 0 — Run first ${gather.join(" and ")}`
+                      : "VCFs in set: 0";
+                  }
                   const runN = step2RunSelection.keep.size;
                   const outN = step2RunSelection.leaveOut.length;
                   // runN counts only what the source ticks / pasted list keep;
@@ -12756,7 +12848,7 @@ export default function App() {
                     const others = outN > 0
                       ? ` · ${outN} other${outN === 1 ? "" : "s"} in vcf_database stay out of this run` : "";
                     return `This run compares ${cmpN} sample${cmpN === 1 ? "" : "s"} `
-                      + `(${step2RunSelection.fromList} from your list${dbs})${dropped}${others}${ready}`;
+                      + `(${step2RunSelection.fromList} from your list${dbs})${dropped}${others}${pending}${ready}`;
                   }
                   if (step2RunSelection.noSourceTicked) {
                     return `VCFs in set: ${inSet} — tick a source above to choose what this run compares`;
@@ -12769,7 +12861,7 @@ export default function App() {
                   if (unclaimedN > 0) why.push(`includes ${unclaimedN} with no Step 1 folder`);
                   return `This run compares ${cmpN} of the ${inSet} VCFs in the set`
                     + (why.length ? ` (${why.join("; ")})` : "")
-                    + ready;
+                    + pending + ready;
                 })()}
               </div>
               {step2EditedCount > 0 ? (
@@ -12778,7 +12870,7 @@ export default function App() {
                 </div>
               ) : step1EditedCount > 0 ? (
                 <div className="note warning">
-                  Edited samples available: {step1EditedCount}. Rebuild the Step 2 VCF set to include them.
+                  Edited samples available: {step1EditedCount}. The next Run includes them.
                 </div>
               ) : null}
               {selected ? (

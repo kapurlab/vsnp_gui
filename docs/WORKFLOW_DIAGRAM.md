@@ -168,9 +168,9 @@
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                       │
 │  ┌─────────────────────────────────────────────────────────┐        │
-│  │  2a. BUILD COMPARISON SET                                │        │
+│  │  2a. THE COMPARISON SET                                  │        │
 │  │                                                           │        │
-│  │  Click "Build comparison set" → collects                │        │
+│  │  Step 1 (and Run, for anything missing) collects        │        │
 │  │  *_zc.vcf files into step2/vcf_database/:                 │        │
 │  │  step2/vcf_database/                                     │        │
 │  │  ├─ Sample1_zc.vcf                                      │        │

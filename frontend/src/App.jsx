@@ -18,6 +18,7 @@ import { selectStep2Run, comparisonSamples, unclaimedSamples, listTokens, resolv
          exclusionReasons, blockReason, blocklistSummary, groupFilterMatch,
          resolveBlocklist } from "./step2Selection.js";
 import VirtualRows from "./VirtualRows.jsx";
+import RefEntryList from "./RefEntryList.jsx";
 import TargetNamePicker, { useTargetNames } from "./TargetNames.jsx";
 import FmdvScopePicker from "./FmdvScopePicker.jsx";
 import FmdvVp1Panel from "./FmdvVp1Panel.jsx";
@@ -382,6 +383,23 @@ const CollapseIcon = () => (
     <path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5" />
   </svg>
 );
+
+// The Reference Editor's lists (RefEntryList): fixed, so a list's filter is
+// not redone on every render of the page.
+const DF_ENTRY_COLUMNS = [
+  { field: "text", label: "Position or range", mono: true, editable: true,
+    placeholder: "sequence:position or sequence:start-end" },
+];
+const RM_ENTRY_COLUMNS = [
+  { field: "name", label: "File name (what vsnp3 matches)", mono: true, editable: true,
+    placeholder: "VCF file name, no extension" },
+  { field: "label", label: "Name in trees and tables (metadata)" },
+];
+const META_ENTRY_COLUMNS = [
+  { field: "original", label: "Original name (VCF stem)", mono: true, editable: true,
+    placeholder: "VCF file name, no extension" },
+  { field: "display_name", label: "Display label", editable: true, placeholder: "Display label" },
+];
 
 // Expand on a pane's header: that pane over most of the window, and back.
 // The Step 2 sample list did this first (s2-expand); the Projects, Inputs,
@@ -1420,6 +1438,37 @@ export default function App() {
   const [dfFilterPositions, setDfFilterPositions] = useState("");
   const [dfFilterStatus, setDfFilterStatus] = useState("");
   const [dfFilterRationale, setDfFilterRationale] = useState("");
+  // The chosen group's filter positions, each with its Excel row, to edit and
+  // remove in the browser: {ref, group, since, data, error}.
+  const [dfEntries, setDfEntries] = useState(null);
+  const dfEntriesGen = useRef(0);
+  const dfEntriesLatest = useRef(Promise.resolve());
+  // Which Reference Editor card is over most of the window ("define",
+  // "remove", "meta"), like the panes' Expand.
+  const [refCardExpanded, setRefCardExpanded] = useState("");
+  // What the last edit or removal in each list did, shown under that list
+  // (the add forms keep their own status lines).
+  const [metaListStatus, setMetaListStatus] = useState("");
+  const [rmListStatus, setRmListStatus] = useState("");
+  const [dfListStatus, setDfListStatus] = useState("");
+  useEffect(() => { setMetaListStatus(""); setRmListStatus(""); setDfListStatus(""); }, [refEditorRef]);
+  useEffect(() => { setDfListStatus(""); }, [dfFilterGroup]);
+  // The lists' rows, rebuilt only when what was read changes: a list clears
+  // its ticks when its rows change, and the page re-renders on every poll.
+  const metaItems = useMemo(() => metaRows.map((r) => ({
+    key: `${r.row}:${r.original}`, row: r.row,
+    values: { original: r.original, display_name: r.display_name },
+  })), [metaRows]);
+  const rmItems = useMemo(() => ((rmEntries && rmEntries.entries) || []).map((e) => ({
+    key: `${e.row}:${e.name}`, row: e.row,
+    values: { name: e.name, label: e.label || "" },
+    flag: e.effective ? "" : `a metadata name: removes nothing (the file is ${e.stored})`,
+    flagTone: "warn",
+  })), [rmEntries]);
+  const dfItems = useMemo(() => ((dfEntries && dfEntries.data && dfEntries.data.entries) || []).map((e) => ({
+    key: `${e.row}:${e.text}`, row: e.row, values: { text: e.text },
+    flag: e.valid ? "" : "not a position vsnp3 can read", flagTone: "warn",
+  })), [dfEntries]);
   // Cumulative VCF database (step2/vcf_database)
   const [vcfsFolderCount, setVcfsFolderCount] = useState(0);
   const [vcfsFolderPath, setVcfsFolderPath] = useState("");
@@ -2074,6 +2123,36 @@ export default function App() {
   }, [expandedPaneShown]);
   useEffect(() => { if (expandedPane && !expandedPaneShown) setExpandedPane(""); }, [expandedPane, expandedPaneShown]);
   const paneClass = (base, id) => (expandedPane === id && expandedPaneShown ? `${base} is-expanded` : base);
+
+  // A Reference Editor card expanded: Esc puts it back (an edit box takes Esc
+  // first), the page behind stays still, and it goes when the editor is
+  // hidden or has no reference.
+  const refCardShown = Boolean(refCardExpanded) && showRowRefEditor && Boolean(refEditorRef);
+  useEffect(() => {
+    if (!refCardShown) return undefined;
+    const onKey = (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector(".modal-backdrop")) return;
+      setRefCardExpanded("");
+    };
+    window.addEventListener("keydown", onKey);
+    const body = document.body;
+    const before = body.style.overflow;
+    body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", onKey); body.style.overflow = before; };
+  }, [refCardShown]);
+  useEffect(() => { if (refCardExpanded && !refCardShown) setRefCardExpanded(""); }, [refCardExpanded, refCardShown]);
+  const refCardClass = (id) => (refCardExpanded === id && refCardShown ? "ref-editor-card is-expanded" : "ref-editor-card");
+  const refCardHead = (id, title, what) => (
+    <div className="ref-editor-head">
+      <h3>{title}</h3>
+      <PaneExpandButton
+        expanded={refCardExpanded === id && refCardShown}
+        onToggle={() => setRefCardExpanded((x) => (x === id ? "" : id))}
+        what={what}
+      />
+    </div>
+  );
   const paneExpand = (id, what) => (
     <PaneExpandButton
       expanded={expandedPane === id && expandedPaneShown}
@@ -2582,8 +2661,9 @@ export default function App() {
       setRefEditorPath(data.ref_path || "");
       setRefEditorWritable(data.ref_dir_writable !== false);
     }
-    loadRemoveEntries(refName);
-    loadDfGroups(refName);
+    // Waited for, so a caller that re-reads after an edit can say "done" only
+    // once the lists on screen are the file as it now is.
+    await Promise.all([loadRemoveEntries(refName), loadDfGroups(refName)]);
   }
 
   // The groups the define_filter holds, for the "filter positions" picker.
@@ -2600,9 +2680,11 @@ export default function App() {
     }
   }
 
-  async function loadMetadata(refName) {
+  // `quiet`: a re-read after an edit keeps the list on screen (its filter,
+  // ticks and scroll) instead of swapping it for "Loading…".
+  async function loadMetadata(refName, { quiet = false } = {}) {
     if (!refName) { setMetaRows([]); setMetaFilename(null); setMetaExists(false); return; }
-    setMetaLoading(true);
+    if (!quiet) setMetaLoading(true);
     try {
       const res = await fetch(`${API_BASE}/api/references/${encodeURIComponent(refName)}/metadata`);
       if (res.ok) {
@@ -2638,7 +2720,7 @@ export default function App() {
             ? `, also used by ${data.also_used_by.join(", ")}` : "")
         : "";
       setMetaStatus(`Saved — ${data.added} added, ${data.updated} updated (${data.rows_total} total)${kept}${shared}`);
-      await loadMetadata(refEditorRef);
+      await loadMetadata(refEditorRef, { quiet: true });
     } else {
       const err = await res.json().catch(() => ({}));
       setMetaStatus(`Error: ${err.detail || res.status}`);
@@ -2760,6 +2842,261 @@ export default function App() {
       const err = await res.json().catch(() => ({}));
       setRmStatus(`Error: ${err.detail || res.status}`);
     }
+  }
+
+  // ---- Editing and removing entries in the browser ------------------------
+  // The other way to change these workbooks, beside Download / Excel /
+  // Replace. Each call names the Excel row the list was read from and what it
+  // held; the server refuses if the file moved, and the list is read again
+  // after every answer, so the screen always shows the file as it now is.
+
+  // "written to the shared file …, also used by …" when the entry is a link
+  // into a curated master several references read.
+  const refSharedNote = (data) => (data && data.master
+    ? ` — written to the shared file ${data.master}` +
+      ((data.also_used_by || []).length ? `, also used by ${data.also_used_by.join(", ")}` : "")
+    : "");
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  async function refEditError(res) {
+    const err = await res.json().catch(() => ({}));
+    return `Error: ${err.detail || res.status}`;
+  }
+
+  async function saveMetaRow(item, draft) {
+    if (!refEditorRef) return false;
+    const orig = (draft.original || "").trim();
+    const disp = (draft.display_name || "").trim();
+    if (!orig || !disp) {
+      setMetaListStatus("Not saved: a row needs both the original name and the display label. To take a sample's label away, use Remove.");
+      return false;
+    }
+    setMetaListStatus("Saving…");
+    const res = await postRefEdit(
+      `${API_BASE}/api/references/${encodeURIComponent(refEditorRef)}/metadata/edit-row`,
+      { row: item.row, original: item.values.original, display_name: item.values.display_name,
+        new_original: orig, new_display_name: disp }
+    );
+    if (!res) { setMetaListStatus(`Cancelled — ${CANCEL_NOTE}`); return false; }
+    if (!res.ok) {
+      setMetaListStatus(await refEditError(res));
+      await loadMetadata(refEditorRef, { quiet: true });
+      return false;
+    }
+    const data = await res.json();
+    setMetaListStatus("Saved — reading the file again…");
+    await loadMetadata(refEditorRef, { quiet: true });
+    setMetaListStatus(data.no_change
+      ? "Nothing to change: the row already reads that way."
+      : `Saved row ${data.row}: ${orig} → ${disp}. Previous copy archived in .history/${refSharedNote(data)}.`);
+    return true;
+  }
+
+  async function removeMetaRows(items) {
+    if (!refEditorRef || !items.length) return false;
+    const n = items.length;
+    const one = n === 1 ? `${items[0].values.original} → ${items[0].values.display_name}` : "";
+    const rationale = await askOnPage({
+      title: n === 1 ? "Remove a metadata row" : `Remove ${n} metadata rows`,
+      message: `Take ${one || `these ${n} rows`} out of ${metaFilename}?\n\n` +
+        `${n === 1 ? "That sample" : "Those samples"} will then go by ${n === 1 ? "its" : "their"} VCF file name in trees and tables. ` +
+        "Anything kept in other columns of a row stays where it is. The previous file is archived in .history/.",
+      rationale: true, okLabel: n === 1 ? "Remove" : `Remove ${n}`,
+    });
+    if (!rationale || !rationale.trim()) { setMetaListStatus("Cancelled — nothing was removed."); return false; }
+    setMetaListStatus("Removing…");
+    const res = await postRefEdit(
+      `${API_BASE}/api/references/${encodeURIComponent(refEditorRef)}/metadata/remove-rows`,
+      { rows: items.map((it) => ({ row: it.row, original: it.values.original, display_name: it.values.display_name })),
+        rationale: rationale.trim() }
+    );
+    if (!res) { setMetaListStatus(`Cancelled — ${CANCEL_NOTE}`); return false; }
+    if (!res.ok) {
+      setMetaListStatus(await refEditError(res));
+      await loadMetadata(refEditorRef, { quiet: true });
+      return false;
+    }
+    const data = await res.json();
+    setMetaListStatus("Removed — reading the file again…");
+    await loadMetadata(refEditorRef, { quiet: true });
+    const kept = (data.cleared_rows || []).length;
+    setMetaListStatus(`Removed ${plural((data.changed || []).length, "row", "rows")}` +
+      (kept ? `; ${plural(kept, "row keeps", "rows keep")} the lab's other columns, so only A and B were emptied` : "") +
+      `. Previous copy archived in .history/${refSharedNote(data)}.`);
+    return true;
+  }
+
+  async function saveRemoveEntry(item, draft) {
+    if (!refEditorRef) return false;
+    const next = (draft.name || "").trim();
+    if (!next) { setRmListStatus("Not saved: an entry cannot be blank. Use Remove to take it out."); return false; }
+    const rationale = await askOnPage({
+      title: "Change a remove-list entry",
+      message: `Change ${item.values.name} to ${next} in ${rmEntries ? rmEntries.file : "the remove list"}?`,
+      rationale: true, okLabel: "Change",
+    });
+    if (!rationale || !rationale.trim()) { setRmListStatus("Cancelled — nothing was changed."); return false; }
+    setRmListStatus("Saving…");
+    const res = await postRefEdit(
+      `${API_BASE}/api/references/${encodeURIComponent(refEditorRef)}/remove-from-analysis/edit-entry`,
+      { row: item.row, name: item.values.name, new_name: next, rationale: rationale.trim() }
+    );
+    if (!res) { setRmListStatus(`Cancelled — ${CANCEL_NOTE}`); return false; }
+    if (!res.ok) {
+      setRmListStatus(await refEditError(res));
+      await loadRemoveEntries(refEditorRef);
+      return false;
+    }
+    const data = await res.json();
+    setRmListStatus("Saved — reading the list again…");
+    await loadRefEditorFiles(refEditorRef);
+    await loadStep2Blocklist();
+    const tr = Object.entries(data.translated || {});
+    setRmListStatus(data.no_change
+      ? "Nothing to change: the entry already reads that way."
+      : `Changed ${item.values.name} → ${data.written}` +
+        (tr.length ? ` (${tr[0][0]} is a metadata name; written as the VCF file name vsnp3 matches)` : "") +
+        `${refSharedNote(data)}. Takes effect the next time Step 2 runs.`);
+    return true;
+  }
+
+  async function removeRemoveEntries(items) {
+    if (!refEditorRef || !items.length) return false;
+    const n = items.length;
+    const rationale = await askOnPage({
+      title: n === 1 ? "Take a sample off the remove list" : `Take ${n} samples off the remove list`,
+      message: `Take ${n === 1 ? items[0].values.name : `these ${n} entries`} off ${rmEntries ? rmEntries.file : "the remove list"}?\n\n` +
+        `${n === 1 ? "That sample is" : "Those samples are"} analysed again from the next Step 2 run on this reference, in every project. ` +
+        "The previous file is archived in .history/.",
+      rationale: true, okLabel: n === 1 ? "Take it off" : `Take ${n} off`,
+    });
+    if (!rationale || !rationale.trim()) { setRmListStatus("Cancelled — nothing was changed."); return false; }
+    setRmListStatus("Removing…");
+    const res = await postRefEdit(
+      `${API_BASE}/api/references/${encodeURIComponent(refEditorRef)}/remove-from-analysis/remove-entries`,
+      { entries: items.map((it) => ({ row: it.row, name: it.values.name })), rationale: rationale.trim() }
+    );
+    if (!res) { setRmListStatus(`Cancelled — ${CANCEL_NOTE}`); return false; }
+    if (!res.ok) {
+      setRmListStatus(await refEditError(res));
+      await loadRemoveEntries(refEditorRef);
+      return false;
+    }
+    const data = await res.json();
+    setRmListStatus("Removed — reading the list again…");
+    await loadRefEditorFiles(refEditorRef);
+    await loadStep2Blocklist();
+    const kept = (data.cleared_rows || []).length;
+    setRmListStatus(`Took ${plural((data.changed || []).length, "entry", "entries")} off: ` +
+      `${(data.changed || []).map((c) => c[0]).join(", ")}` +
+      (kept ? `; ${plural(kept, "row keeps", "rows keep")} what was written beside it` : "") +
+      `${refSharedNote(data)}. Takes effect the next time Step 2 runs.`);
+    return true;
+  }
+
+  // The chosen group's positions, read again whenever the group list is (it
+  // is after every edit, Add and Replace), so the list follows the file.
+  // Returns once the NEWEST read has landed: a read overtaken by a later one
+  // (the group list re-read after an edit starts one too) waits for that one,
+  // so "done" is never said while the old list is still on screen.
+  function loadDfEntries(refName, groupSel) {
+    const gen = ++dfEntriesGen.current;
+    const run = (async () => {
+      if (!refName || !groupSel) { setDfEntries(null); return; }
+      const all = groupSel === DF_ALL;
+      setDfEntries((cur) => (cur && cur.ref === refName && cur.group === groupSel
+        ? cur : { ref: refName, group: groupSel, since: Date.now(), data: null, error: "" }));
+      let next;
+      try {
+        const q = all ? "all_groups=1" : `group=${encodeURIComponent(groupSel)}`;
+        const res = await fetch(`${API_BASE}/api/references/${encodeURIComponent(refName)}/define-filter/group-entries?${q}`);
+        if (res.ok) {
+          next = { ref: refName, group: groupSel, data: await res.json(), error: "" };
+        } else {
+          const err = await res.json().catch(() => ({}));
+          next = { ref: refName, group: groupSel, data: null, error: err.detail || `could not read the positions (${res.status})` };
+        }
+      } catch {
+        next = { ref: refName, group: groupSel, data: null, error: "could not read the positions" };
+      }
+      if (gen !== dfEntriesGen.current) { await dfEntriesLatest.current; return; }
+      setDfEntries(next);
+    })();
+    dfEntriesLatest.current = run;
+    return run;
+  }
+  useEffect(() => {
+    if (!refEditorRef || !dfFilterGroup || !dfGroups || !dfGroups.available) { loadDfEntries("", ""); return; }
+    loadDfEntries(refEditorRef, dfFilterGroup);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refEditorRef, dfFilterGroup, dfGroups]);
+
+  const dfGroupLabel = () => (dfFilterGroup === DF_ALL
+    ? `every group (${(dfGroups && dfGroups.all && dfGroups.all.name) || "All"})` : dfFilterGroup);
+
+  async function saveDfEntry(item, draft) {
+    if (!refEditorRef || !dfFilterGroup) return false;
+    const next = (draft.text || "").trim();
+    if (!next) { setDfListStatus("Not saved: a position cannot be blank. Use Remove to take it out."); return false; }
+    const rationale = await askOnPage({
+      title: "Change a filter position",
+      message: `Change ${item.values.text} to ${next} under ${dfGroupLabel()}?`,
+      rationale: true, okLabel: "Change",
+    });
+    if (!rationale || !rationale.trim()) { setDfListStatus("Cancelled — nothing was changed."); return false; }
+    setDfListStatus("Saving…");
+    const all = dfFilterGroup === DF_ALL;
+    const res = await postRefEdit(
+      `${API_BASE}/api/references/${encodeURIComponent(refEditorRef)}/define-filter/edit-position`,
+      { group: all ? "" : dfFilterGroup, all_groups: all, row: item.row, old: item.values.text,
+        new: next, rationale: rationale.trim() }
+    );
+    if (!res) { setDfListStatus(`Cancelled — ${CANCEL_NOTE}`); return false; }
+    if (!res.ok) {
+      setDfListStatus(await refEditError(res));
+      await loadRefEditorFiles(refEditorRef);
+      return false;
+    }
+    const data = await res.json();
+    setDfListStatus("Saved — reading the positions again…");
+    await Promise.all([loadRefEditorFiles(refEditorRef), loadDfEntries(refEditorRef, dfFilterGroup)]);
+    setDfListStatus(data.no_change
+      ? "Nothing to change: the entry already reads that way."
+      : `Changed ${item.values.text} → ${data.written} in ${dfGroupLabel()} (column ${data.column})` +
+        `${refSharedNote(data)}. Takes effect the next time Step 2 runs.`);
+    return true;
+  }
+
+  async function removeDfEntries(items) {
+    if (!refEditorRef || !dfFilterGroup || !items.length) return false;
+    const n = items.length;
+    const rationale = await askOnPage({
+      title: n === 1 ? "Stop filtering a position" : `Stop filtering ${n} positions`,
+      message: `Take ${n === 1 ? items[0].values.text : `these ${n} entries`} out of ${dfGroupLabel()}?\n\n` +
+        `${n === 1 ? "It is" : "They are"} in ${dfFilterGroup === DF_ALL ? "every" : "that group's"} SNP table again from the next Step 2 run. ` +
+        "The column closes up; nothing else in the file moves. The previous file is archived in .history/.",
+      rationale: true, okLabel: n === 1 ? "Remove" : `Remove ${n}`,
+    });
+    if (!rationale || !rationale.trim()) { setDfListStatus("Cancelled — nothing was changed."); return false; }
+    setDfListStatus("Removing…");
+    const all = dfFilterGroup === DF_ALL;
+    const res = await postRefEdit(
+      `${API_BASE}/api/references/${encodeURIComponent(refEditorRef)}/define-filter/remove-positions`,
+      { group: all ? "" : dfFilterGroup, all_groups: all,
+        entries: items.map((it) => ({ row: it.row, text: it.values.text })), rationale: rationale.trim() }
+    );
+    if (!res) { setDfListStatus(`Cancelled — ${CANCEL_NOTE}`); return false; }
+    if (!res.ok) {
+      setDfListStatus(await refEditError(res));
+      await loadRefEditorFiles(refEditorRef);
+      return false;
+    }
+    const data = await res.json();
+    setDfListStatus("Removed — reading the positions again…");
+    await Promise.all([loadRefEditorFiles(refEditorRef), loadDfEntries(refEditorRef, dfFilterGroup)]);
+    setDfListStatus(`Removed ${plural((data.changed || []).length, "entry", "entries")} from ${dfGroupLabel()} ` +
+      `(column ${data.column}): ${(data.changed || []).map((c) => c[0]).join(", ")}` +
+      `${refSharedNote(data)}. Takes effect the next time Step 2 runs.`);
+    return true;
   }
 
   // Open the xlsx in a formatted in-browser preview tab. Replaces the old
@@ -8452,8 +8789,8 @@ export default function App() {
               {refEditorRef && !refEditorWritable ? (
                 <div className="note warning" style={{fontSize:"0.85em", marginBottom:"0.6em"}}>
                   <strong>This reference is read-only to the account running the GUI.</strong>{" "}
-                  Viewing, downloading and searching work; <em>Replace</em>, <em>Add group</em> and
-                  <em> Add sample</em> will be refused. The directory is{" "}
+                  Viewing, downloading and searching work; <em>Replace</em>, <em>Edit</em>, <em>Remove</em>,
+                  <em> Add group</em> and <em>Add sample</em> will be refused. The directory is{" "}
                   <code>{refEditorPath}</code>.
                 </div>
               ) : null}
@@ -8571,8 +8908,8 @@ export default function App() {
                     const removeFile = refEditorFiles.find((f) => f.type === "remove_from_analysis");
                     return (
                       <>
-                        <div className="ref-editor-card">
-                          <h3>Define Filter</h3>
+                        <div className={refCardClass("define")}>
+                          {refCardHead("define", "Define Filter", "the Define Filter")}
                           <div className="muted" style={{fontSize:"0.85em", marginBottom:"0.4em"}}>
                             Controls which positions are included in the SNP analysis.
                           </div>
@@ -8632,7 +8969,8 @@ export default function App() {
                               <div className="muted" style={{fontSize:"0.82em", marginBottom:"0.3em"}}>
                                 Positions listed under a group are left out of that group&apos;s SNP table
                                 {dfGroups && dfGroups.all && dfGroups.all.name ? <>; listed under <code>{dfGroups.all.name}</code>, out of every table</> : null}.
-                                Takes effect the next time Step 2 runs. Enter positions as <code>sequence:position</code> or
+                                Takes effect the next time Step 2 runs. Choose a group to see, edit and remove the positions
+                                it filters. Enter new positions as <code>sequence:position</code> or
                                 a range <code>sequence:start-end</code>, separated by spaces, commas or new lines
                                 {dfGroups && (dfGroups.sequences || []).length === 1 ? <> (a bare number is read as <code>{dfGroups.sequences[0]}</code>)</> : null}.
                                 You can also pick them on a SNP table: open the table and click <em>Filter positions…</em>.
@@ -8662,6 +9000,48 @@ export default function App() {
                                       <option key={g.name} value={g.name}>{g.name} ({g.count} listed)</option>
                                     ))}
                                   </select>
+                                  {dfFilterGroup && dfEntries && dfEntries.group === dfFilterGroup ? (
+                                    <div style={{marginBottom:"0.5em"}}>
+                                      {dfEntries.error ? (
+                                        <div className="note warning" style={{fontSize:"0.82em"}}>Positions unavailable: {dfEntries.error}</div>
+                                      ) : !dfEntries.data ? (
+                                        <div className="muted" style={{fontSize:"0.82em"}}>Reading the positions… <Elapsed since={dfEntries.since} /></div>
+                                      ) : (
+                                        <>
+                                          <div className="muted" style={{fontSize:"0.82em"}}>
+                                            {dfEntries.data.all_groups
+                                              ? <>Column A of <code>{dfEntries.data.file}</code>: these positions are left out of every group&apos;s table.</>
+                                              : <>Column {dfEntries.data.column} of <code>{dfEntries.data.file}</code>
+                                                  {(dfEntries.data.defining || []).length
+                                                    ? <> — the group defined by <code>{dfEntries.data.defining.join(", ")}</code></> : null}.
+                                                  {dfEntries.data.columns > 1
+                                                    ? ` This group has ${dfEntries.data.columns} columns; vsnp3 uses the filter list of the first, which is this one.`
+                                                    : ""}</>}
+                                            {" "}Edit or remove an entry here, or add more below.
+                                          </div>
+                                          <RefEntryList
+                                            label={`Positions filtered from ${dfGroupLabel()}`}
+                                            noun="position" nounPlural="positions"
+                                            items={dfItems}
+                                            columns={DF_ENTRY_COLUMNS}
+                                            writable={refEditorWritable && dfEntries.data.writable}
+                                            notWritableReason={dfEntries.data.not_writable_reason}
+                                            expanded={refCardExpanded === "define" && refCardShown}
+                                            onSave={saveDfEntry}
+                                            onRemove={removeDfEntries}
+                                            status={dfListStatus}
+                                            emptyText="No positions are filtered for this group yet."
+                                            filterPlaceholder="Filter the positions…"
+                                          />
+                                        </>
+                                      )}
+                                    </div>
+                                  ) : null}
+                                  {dfFilterGroup ? (
+                                    <div style={{fontWeight:600, fontSize:"0.82em", margin:"0.2em 0 0.2em"}}>
+                                      Add positions to {dfGroupLabel()}
+                                    </div>
+                                  ) : null}
                                   <textarea
                                     rows={3}
                                     placeholder={(dfGroups.sequences || []).length === 1
@@ -8693,8 +9073,8 @@ export default function App() {
                           ) : null}
                         </div>
 
-                        <div className="ref-editor-card">
-                          <h3>Remove from Analysis</h3>
+                        <div className={refCardClass("remove")}>
+                          {refCardHead("remove", "Remove from Analysis", "the remove list")}
                           <div className="muted" style={{fontSize:"0.85em", marginBottom:"0.4em"}}>
                             Lists samples or regions to exclude from the analysis.
                           </div>
@@ -8721,12 +9101,11 @@ export default function App() {
                           )}
                           {hasRemove && removeFile ? (
                             <div style={{marginTop:"0.5em"}}>
-                              <div style={{fontWeight:600, fontSize:"0.85em", marginBottom:"0.3em"}}>Add sample to remove</div>
+                              <div style={{fontWeight:600, fontSize:"0.85em", marginBottom:"0.3em"}}>On the list</div>
                               <div className="muted" style={{fontSize:"0.82em", marginBottom:"0.3em"}}>
-                                Sample name(s) to permanently exclude from analysis for this reference. One per line or
-                                comma-separated. Adds to <code>{removeFile.name}</code>. vsnp3 matches the <em>VCF file
-                                name</em> (no extension), so a name pasted from a SNP table — the metadata spelling —
-                                is translated to the file name before it is written, and the status line says so.
+                                Each sample here is left out of every Step 2 run on this reference, in every project.
+                                vsnp3 matches the <em>VCF file name</em> (no extension); the second column is what
+                                trees and tables call that sample. Edit or remove an entry here, or in Excel.
                               </div>
                               {rmEntries && rmEntries.ineffective && rmEntries.ineffective.length ? (
                                 <div className="note warning" style={{fontSize:"0.82em", marginBottom:"0.4em"}}>
@@ -8744,6 +9123,72 @@ export default function App() {
                                   </div>
                                 </div>
                               ) : null}
+                              {rmEntries ? (
+                                <RefEntryList
+                                  label="Samples removed from analysis"
+                                  noun="entry" nounPlural="entries"
+                                  items={rmItems}
+                                  columns={RM_ENTRY_COLUMNS}
+                                  writable={refEditorWritable}
+                                  expanded={refCardExpanded === "remove" && refCardShown}
+                                  onSave={saveRemoveEntry}
+                                  onRemove={removeRemoveEntries}
+                                  status={rmListStatus}
+                                  flagAt="label"
+                                  emptyText="No samples are on this list."
+                                  filterPlaceholder="Filter the list…"
+                                />
+                              ) : (
+                                <div className="muted" style={{fontSize:"0.82em", marginBottom:"0.4em"}}>Reading the list…</div>
+                              )}
+                              <div style={{fontWeight:600, fontSize:"0.85em", margin:"0.6em 0 0.3em"}}>Add sample to remove</div>
+                              <div className="muted" style={{fontSize:"0.82em", marginBottom:"0.3em"}}>
+                                Sample name(s) to permanently exclude from analysis for this reference. One per line or
+                                comma-separated. Adds to <code>{removeFile.name}</code>. A name pasted from a SNP table — the
+                                metadata spelling — is translated to the file name before it is written, and the status
+                                line says so.
+                              </div>
+                              {selectedProject && vcfsFolderSamples.length > 0 && rmEntries ? (() => {
+                                // vsnp3 drops a file named <entry>, <entry>.vcf or <entry>_zc.vcf.
+                                const listed = new Set((rmEntries.entries || []).map((e) => e.name));
+                                const onList = (s) => {
+                                  const f = String(s.filename || "");
+                                  return listed.has(f) || listed.has(f.replace(/\.vcf$/, "")) || listed.has(f.replace(/_zc\.vcf$/, ""));
+                                };
+                                const off = vcfsFolderSamples.filter((s) => !onList(s));
+                                const on = vcfsFolderSamples.length - off.length;
+                                return (
+                                  <div style={{margin:"0.2em 0 0.5em", padding:"0.4em 0.5em", background:"var(--panel-2)", borderRadius:"6px", fontSize:"0.82em"}}>
+                                    <div style={{fontWeight:600, marginBottom:"0.2em"}}>
+                                      {vcfsFolderName}: {on} / {vcfsFolderSamples.length} of this project&apos;s samples are on this list
+                                    </div>
+                                    {off.length > 0 ? (
+                                      <details>
+                                        <summary style={{cursor:"pointer", color:"var(--muted)"}}>
+                                          {off.length} not on it — click to pre-fill
+                                        </summary>
+                                        <ul style={{listStyle:"none", padding:0, margin:"0.3em 0", maxHeight:"12em", overflowY:"auto"}}>
+                                          {off.map((s) => (
+                                            <li key={s.filename} style={{display:"flex", gap:"0.4em", alignItems:"center", marginBottom:"0.15em"}}>
+                                              <code style={{flex:"0 0 auto"}}>{s.sample}</code>
+                                              <button
+                                                className="ghost action"
+                                                style={{fontSize:"0.8em", padding:"0 0.3em"}}
+                                                onClick={() => setRmSampleText((t) => {
+                                                  const have = t.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
+                                                  return have.includes(s.sample) ? t : [...have, s.sample].join("\n");
+                                                })}
+                                              >
+                                                Fill
+                                              </button>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      </details>
+                                    ) : <div>Every sample in it is on the list.</div>}
+                                  </div>
+                                );
+                              })() : null}
                               <textarea
                                 rows={2}
                                 placeholder={"sample_name\nanother_sample"}
@@ -8763,10 +9208,11 @@ export default function App() {
                           ) : null}
                         </div>
 
-                        <div className="ref-editor-card">
-                          <h3>Sample Metadata</h3>
+                        <div className={refCardClass("meta")}>
+                          {refCardHead("meta", "Sample Metadata", "the sample metadata")}
                           <div className="muted" style={{fontSize:"0.85em", marginBottom:"0.4em"}}>
                             Maps VCF file-stem names to human-readable labels in vSNP3 trees and tables. Column 1 = original name (VCF stem, e.g. <code>99-0100</code>), Column 2 = display label.
+                            Edit or remove a row here, or in Excel.
                           </div>
                           {metaLoading ? (
                             <div className="note"><span className="pulse-dot" /> Loading… <Elapsed /></div>
@@ -8778,32 +9224,19 @@ export default function App() {
                                 <button className="ghost" onClick={() => downloadRefFile(refEditorRef, metaFilename)}>Download</button>
                                 <button className="ghost" onClick={() => replaceRefFile(refEditorRef, metaFilename, () => loadMetadata(refEditorRef))}>Replace</button>
                               </div>
-                              {metaRows.length > 0 ? (
-                                <div style={{overflowX:"auto", maxHeight:"14em", overflowY:"auto", marginBottom:"0.5em", fontSize:"0.82em"}}>
-                                  <ResizableTable id="sample-metadata" style={{width:"100%", borderCollapse:"collapse"}}>
-                                    <thead>
-                                      <tr>
-                                        <th style={{textAlign:"left", padding:"0.15em 0.4em", borderBottom:"1px solid var(--border,#ccc)", whiteSpace:"nowrap"}}>
-                                          <span className="rt-th-label">Original name</span><Grip label="Original name" />
-                                        </th>
-                                        <th style={{textAlign:"left", padding:"0.15em 0.4em", borderBottom:"1px solid var(--border,#ccc)"}}>
-                                          <span className="rt-th-label">Display label</span><Grip label="Display label" />
-                                        </th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {metaRows.map((r, i) => (
-                                        <tr key={i} style={{background: i % 2 === 0 ? "transparent" : "var(--row-alt,rgba(0,0,0,0.03))"}}>
-                                          <td style={{padding:"0.1em 0.4em", fontFamily:"monospace"}}>{r.original}</td>
-                                          <td style={{padding:"0.1em 0.4em"}}>{r.display_name}</td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </ResizableTable>
-                                </div>
-                              ) : (
-                                <div className="muted" style={{fontSize:"0.85em", marginBottom:"0.5em"}}>File exists but contains no rows yet.</div>
-                              )}
+                              <RefEntryList
+                                label="Sample metadata rows"
+                                noun="row" nounPlural="rows"
+                                items={metaItems}
+                                columns={META_ENTRY_COLUMNS}
+                                writable={refEditorWritable}
+                                expanded={refCardExpanded === "meta" && refCardShown}
+                                onSave={saveMetaRow}
+                                onRemove={removeMetaRows}
+                                status={metaListStatus}
+                                emptyText="The file exists but holds no rows yet."
+                                filterPlaceholder="Filter by name or label…"
+                              />
                             </>
                           ) : (
                             <div className="muted" style={{fontSize:"0.85em", marginBottom:"0.5em"}}>No metadata file found — one will be created as <code>{refEditorRef}_metadata.xlsx</code> when you add the first entry.</div>
@@ -8930,6 +9363,11 @@ export default function App() {
                           <strong>View</strong> opens a formatted, read-only preview in a new tab (cell colors and conditional formatting preserved).
                           <br />
                           <strong>Download</strong> saves the .xlsx so you can edit it locally in Excel, Numbers, or LibreOffice.
+                          <br />
+                          <strong>Edit</strong> and <strong>Remove</strong> in a list change the file itself, in place: only the
+                          cells of that entry, so anything else a lab keeps in the sheet stays. Removing closes the gap, except
+                          where a row holds other columns, which are kept. Each change is archived under <code>.history/</code> and
+                          recorded in the audit log, as Replace is. <strong>Expand</strong> shows a card over most of the window.
                           <br />
                           <strong>Replace</strong> uploads your edited copy back to the reference dir. You'll be asked for a rationale (recorded in <code>&lt;audit root&gt;/reference-changes.jsonl</code>); the previous version is archived under <code>.history/</code> and is recoverable. Filename must match exactly — only <code>*_define_filter.xlsx</code> and <code>*_remove_from_analysis.xlsx</code> can be replaced via this path.
                         </div>
@@ -10046,6 +10484,9 @@ export default function App() {
 
         {expandedPaneShown ? (
           <div className="pane-backdrop" onClick={() => setExpandedPane("")} />
+        ) : null}
+        {refCardShown ? (
+          <div className="pane-backdrop" onClick={() => setRefCardExpanded("")} />
         ) : null}
 
         <PageAskHost />

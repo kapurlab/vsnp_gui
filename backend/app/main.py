@@ -3117,22 +3117,41 @@ def ref_find_sample(ref_name: str, q: str = Query(..., min_length=1, max_length=
     }
 
 
-def _read_metadata_xlsx(cfg: Dict, meta_path: Path) -> List[Dict[str, str]]:
-    code = (
-        "import pandas as pd, json, sys; "
-        "df = pd.read_excel(sys.argv[1], header=None, usecols=[0,1], names=['original','display_name']); "
-        "df = df.dropna(subset=['original']); "
-        "df['original'] = df['original'].astype(str); "
-        "df['display_name'] = df['display_name'].fillna('').astype(str); "
-        "print(json.dumps(df.to_dict(orient='records')))"
-    )
-    result = subprocess.run(conda_python_cmd(cfg, code, [str(meta_path)]), text=True, capture_output=True)
-    if result.returncode != 0:
-        raise HTTPException(status_code=500, detail=f"Failed to read metadata: {result.stderr.strip()}")
+def _ref_cell_text(v: Any) -> str:
+    """A cell as the editors compare it: text, trimmed; blank for None."""
+    return "" if v is None else str(v).strip()
+
+
+def _read_metadata_rows(meta_path: Path) -> List[Dict[str, Any]]:
+    """Columns A and B of the metadata sheet, with the Excel row of each.
+
+    The row is what lets the browser edit or remove one entry: the editors find
+    it there, check it still holds what the browser was shown, and only fall
+    back to searching for it when the file moved under them. `more` says the
+    row also holds something past column B (a lab's own notes), which a
+    removal leaves where it is."""
+    import openpyxl
+    wb = openpyxl.load_workbook(meta_path, read_only=True, data_only=True)
     try:
-        return json.loads(result.stdout.strip())
-    except json.JSONDecodeError:
-        return []
+        ws = wb.worksheets[0]
+        out: List[Dict[str, Any]] = []
+        for i, row in enumerate(ws.iter_rows(values_only=True), start=1):
+            if not row:
+                continue
+            a = _ref_cell_text(row[0])
+            if not a:
+                continue
+            b = _ref_cell_text(row[1]) if len(row) > 1 else ""
+            more = any(_ref_cell_text(v) for v in row[2:])
+            out.append({"row": i, "original": a, "display_name": b, "more": more})
+        return out
+    finally:
+        wb.close()
+
+
+def _metadata_path(ref_dir: Path) -> Optional[Path]:
+    """The reference's metadata workbook: the one every reader here uses."""
+    return name_aliases.metadata_file(ref_dir)
 
 
 @app.get("/api/references/{ref_name}/metadata")
@@ -3143,11 +3162,14 @@ def ref_get_metadata(ref_name: str):
     if not ref:
         raise HTTPException(status_code=404, detail=f"Reference not found: {ref_name}")
     ref_dir = Path(ref["path"])
-    meta_files = [f for f in ref_dir.glob("*meta*xlsx") if not f.name.startswith("~$")]
-    if not meta_files:
+    meta_path = _metadata_path(ref_dir)
+    if meta_path is None:
         return {"rows": [], "filename": None, "exists": False}
-    meta_path = meta_files[0]
-    rows = _read_metadata_xlsx(cfg, meta_path)
+    try:
+        rows = _read_metadata_rows(meta_path)
+    except Exception as exc:  # noqa: BLE001 — say why instead of a bare 500
+        raise HTTPException(status_code=500,
+                            detail=f"{meta_path.name} could not be read: {exc}")
     return {"rows": rows, "filename": meta_path.name, "exists": True}
 
 
@@ -3252,8 +3274,7 @@ def ref_add_metadata_rows(ref_name: str, payload: MetadataAddRequest):
         if not str(row.get("display_name", "")).strip():
             raise HTTPException(status_code=400, detail="Each row requires a non-empty 'display_name' field")
 
-    meta_files = [f for f in ref_dir.glob("*meta*xlsx") if not f.name.startswith("~$")]
-    meta_path = meta_files[0] if meta_files else ref_dir / f"{ref_name}_metadata.xlsx"
+    meta_path = _metadata_path(ref_dir) or ref_dir / f"{ref_name}_metadata.xlsx"
 
     # This used to read columns A and B and write the workbook back out of
     # them, which is not an edit but a replacement: a reference whose metadata
@@ -3837,13 +3858,17 @@ def _define_filter_layout(path: Path) -> Dict[str, Any]:
 
     columns: List[Dict[str, Any]] = []
     for c in range(ncols):
-        entries = [_df_text(cell(r, c)).strip() for r in range(2, len(rows))]
+        filled = [(r + 1, t) for r in range(2, len(rows))
+                  for t in [_df_text(cell(r, c)).strip()] if t]
         columns.append({
             "column": c + 1,
             "letter": get_column_letter(c + 1),
             "header": _df_text(cell(0, c)).strip(),
             "name": _df_text(cell(1, c)),
-            "entries": [e for e in entries if e],
+            "entries": [t for _r, t in filled],
+            # The Excel row of each entry, in step with `entries`: what the
+            # Reference Editor's edit and remove name, so they find that cell.
+            "entry_rows": [r for r, _t in filled],
         })
     groups: List[Dict[str, Any]] = []
     by_name: Dict[str, Dict[str, Any]] = {}
@@ -3853,16 +3878,19 @@ def _define_filter_layout(path: Path) -> Dict[str, Any]:
         g = by_name.get(col["name"])
         if g is None:
             g = {"name": col["name"], "column": col["column"], "letter": col["letter"],
-                 "entries": col["entries"], "defining": []}
+                 "entries": col["entries"], "entry_rows": col["entry_rows"],
+                 "defining": [], "columns": 0}
             by_name[col["name"]] = g
             groups.append(g)
+        g["columns"] += 1
         if col["header"]:
             g["defining"].append(col["header"].lstrip("#"))
     all_col = columns[0] if columns else None
     out = {
         "file": path.name,
         "all": ({"name": all_col["name"], "column": 1, "letter": "A",
-                 "entries": all_col["entries"]} if all_col else None),
+                 "entries": all_col["entries"], "entry_rows": all_col["entry_rows"]}
+                if all_col else None),
         "groups": groups,
         "header_chroms": sorted({
             h.lstrip("#").split(":", 1)[0]
@@ -4737,11 +4765,15 @@ def _remove_list_entries(ref_dir: Path) -> Dict[str, Any]:
     aliases = name_aliases.for_reference_dir(ref_dir)
     entries: List[Dict[str, Any]] = []
     ineffective: List[Dict[str, str]] = []
-    for name in _read_remove_xlsx_names(target):
+    for name, row in _read_remove_xlsx_rows(target):
         stored = aliases.original_of(name) if aliases else None
         as_stem = name_aliases.vsnp3_file_keys(name)[-1]
         bad = bool(stored) and stored != as_stem
-        entries.append({"name": name, "effective": not bad, "stored": stored or ""})
+        # What the SNP tables and trees call this sample: the metadata's
+        # display name for the file name written here, when it has one.
+        label = "" if bad else ((aliases.display_of(name) if aliases else None) or "")
+        entries.append({"name": name, "row": row, "effective": not bad,
+                        "stored": stored or "", "label": label if label != name else ""})
         if bad:
             ineffective.append({"name": name, "stored": stored})
     return {"file": target.name, "entries": entries, "ineffective": ineffective}
@@ -4849,6 +4881,568 @@ def ref_remove_normalize(ref_name: str, payload: RemoveNormalizeRequest):
     return {"ok": True, "filename": target.name, "changed": summary.get("changed", []),
             "archived_old": archived, "audit_log": audit_path,
             **_shared_master_fields(ref_dir, master)}
+
+
+# ---------------------------------------------------------------------------
+# Editing and removing entries in the browser.
+#
+# The three dependency workbooks can be edited in Excel, as vsnp3 has always
+# had them, or here. Here, an entry is named by the Excel row the browser was
+# shown AND by what it held; the mutator checks the row still holds that, and
+# only when the file moved under the browser does it look for the entry
+# elsewhere (refusing if it finds none, or more than one). It writes only the
+# cells it owns: columns A-B of the metadata, column A of the remove list, one
+# column's filter rows of the defining-SNP workbook.
+#
+# Removing:
+#   - a list row (metadata, remove list) is deleted, closing the gap, when it
+#     holds nothing else. vsnp3 reads a blank remove-list row as the name
+#     "nan" and counts a blank metadata row as ignored, so a gap is not free.
+#     A row that also holds a lab's own notes keeps them: only the owned
+#     cells are emptied. A sheet with merged cells, conditional formatting,
+#     validation, tables, formulas, filters or defined names is never
+#     row-deleted either, because openpyxl does not move those with the rows.
+#   - a filter position closes up its own column only (Excel's "delete cells,
+#     shift up"), so the column stays contiguous and nothing beside it moves.
+#
+# After saving, the mutator re-reads the workbook and compares every value on
+# every sheet with what the edit should have produced. Any other difference
+# and the edit is refused and the archived copy put back.
+# ---------------------------------------------------------------------------
+
+_REF_CELL_EDIT_CODE = _XLSX_GUARDED_SAVE + r"""
+import openpyxl, json, sys
+from openpyxl.utils import get_column_letter
+target = sys.argv[1]
+p = json.load(open(sys.argv[2]))
+wb = openpyxl.load_workbook(target)
+ws = wb.worksheets[0]
+before = shape_of(wb)
+
+def txt(v):
+    return '' if v is None else str(v).strip()
+
+def same(v, want):
+    t = txt(v)
+    if t == want:
+        return True
+    # pandas reads a whole number in a column with blanks as a float, so the
+    # browser may have been shown "1234.0" for a cell holding 1234.
+    return isinstance(v, (int, float)) and want.endswith('.0') and t == want[:-2]
+
+def fail(code, what=''):
+    sys.stderr.write('ERR:' + code + (':' + what if what else ''))
+    sys.exit(2)
+
+def grids(book):
+    return [[list(r) for r in sh.iter_rows(values_only=True)] for sh in book.worksheets]
+
+def norm(rows, width):
+    out = [tuple((list(r) + [None] * width)[:width]) for r in rows]
+    out = [tuple(None if v == '' else v for v in r) for r in out]
+    while out and all(v is None for v in out[-1]):
+        out.pop()
+    return out
+
+snap = grids(wb)
+expected = [[list(r) for r in g] for g in snap]
+V0 = snap[0]
+nrows = len(V0)
+
+def V(r, c):
+    if r < 1 or r > nrows:
+        return None
+    row = V0[r - 1]
+    return row[c - 1] if c - 1 < len(row) else None
+
+def put(r, c, v):
+    row = expected[0][r - 1]
+    while len(row) < c:
+        row.append(None)
+    row[c - 1] = v
+
+mode, op = p['mode'], p['op']
+width = max(before[2], max(p.get('owned') or [1]), int(p.get('column') or 1))
+out = {'changed': [], 'deleted_rows': [], 'cleared_rows': []}
+
+if mode == 'rows':
+    keys, owned = p['keys'], p['owned']
+
+    def locate(t):
+        want = [str(x).strip() for x in t['expect']]
+        hit = lambda r: all(same(V(r, c), w) for c, w in zip(keys, want))
+        hint = int(t.get('row') or 0)
+        if hint and hit(hint):
+            return hint
+        found = [r for r in range(1, nrows + 1) if hit(r)]
+        if len(found) != 1:
+            fail('moved', want[0])
+        return found[0]
+
+    if op == 'set':
+        r = locate(p['target'])
+        new = {int(k): str(v).strip() for k, v in p['set'].items()}
+        k0 = keys[0]
+        if k0 in new:
+            if not new[k0]:
+                fail('blank')
+            for rr in range(1, nrows + 1):
+                if rr != r and same(V(rr, k0), new[k0]):
+                    fail('dup', new[k0])
+        for c, v in sorted(new.items()):
+            if c not in owned:
+                fail('not_owned', str(c))
+            if txt(V(r, c)) != v:
+                out['changed'].append([txt(V(r, c)), v])
+                ws.cell(row=r, column=c).value = v
+                put(r, c, v)
+        out['row'] = r
+    elif op == 'remove':
+        rows = sorted({locate(t) for t in p['targets']}, reverse=True)
+        # Older openpyxl (3.0) has no sheet-scoped names; both iterate.
+        plain = not (ws.merged_cells.ranges or list(ws.conditional_formatting)
+                     or ws.data_validations.dataValidation or ws.tables
+                     or ws.auto_filter.ref or ws.print_area
+                     or list(wb.defined_names) or list(getattr(ws, 'defined_names', None) or [])
+                     or any(isinstance(v, str) and v.startswith('=')
+                            for g in snap for row in g for v in row))
+        for r in rows:
+            rest = [V(r, c) for c in range(1, width + 1) if c not in owned]
+            out['changed'].append([txt(V(r, c)) for c in owned])
+            if plain and not any(txt(v) for v in rest):
+                ws.delete_rows(r)
+                del expected[0][r - 1]
+                out['deleted_rows'].append(r)
+            else:
+                for c in owned:
+                    if V(r, c) is not None:
+                        ws.cell(row=r, column=c).value = None
+                    put(r, c, None)
+                out['cleared_rows'].append(r)
+        out['changed'].reverse()        # top of the sheet first
+        out['deleted_rows'].sort()
+        out['cleared_rows'].sort()
+    else:
+        fail('bad_op', op)
+elif mode == 'column':
+    col = int(p['column'])
+    L = get_column_letter(col)
+    if ('' if V(2, col) is None else str(V(2, col))) != p['name']:
+        fail('moved_col')
+    last = 2
+    for r in range(3, nrows + 1):
+        if txt(V(r, col)):
+            last = r
+
+    def locate(t):
+        want = str(t['expect']).strip()
+        hint = int(t.get('row') or 0)
+        if 3 <= hint <= last and same(V(hint, col), want):
+            return hint
+        found = [r for r in range(3, last + 1) if same(V(r, col), want)]
+        if len(found) != 1:
+            fail('moved', want)
+        return found[0]
+
+    if op == 'set':
+        r = locate(p['target'])
+        v = str(p['value']).strip()
+        if not v:
+            fail('blank')
+        for rr in range(3, last + 1):
+            if rr != r and same(V(rr, col), v):
+                fail('dup', v)
+        if txt(V(r, col)) != v:
+            out['changed'].append([txt(V(r, col)), v])
+            ws.cell(row=r, column=col).value = v
+            put(r, col, v)
+        out['row'] = r
+    elif op == 'remove':
+        gone = sorted({locate(t) for t in p['targets']}, reverse=True)
+        for r in gone:
+            out['changed'].append([txt(V(r, col))])
+            if r < last:
+                ws.move_range('{0}{1}:{0}{2}'.format(L, r + 1, last), rows=-1)
+            else:
+                ws.cell(row=r, column=col).value = None
+            last -= 1
+        dropped = set(gone)
+        keep = [V(r, col) for r in range(3, nrows + 1) if r not in dropped]
+        keep += [None] * (nrows - 2 - len(keep))
+        for i, v in enumerate(keep):
+            put(3 + i, col, v)
+        out['deleted_rows'] = sorted(gone)
+        out['changed'].reverse()        # top of the column first
+    else:
+        fail('bad_op', op)
+else:
+    fail('bad_mode', mode)
+
+if out['changed']:
+    guarded_save(wb, target, before, rows_too=(op != 'remove'))
+    chk = openpyxl.load_workbook(target)
+    got = grids(chk)
+    chk.close()
+    if len(got) != len(expected) or any(
+            norm(a, width) != norm(b, width) for a, b in zip(got, expected)):
+        sys.stderr.write('ERR:changed')
+        sys.exit(9)
+print(json.dumps(out))
+"""
+
+
+def _run_ref_cell_edit(ref_name: str, ref_dir: Path, target: Path, plan: Dict[str, Any],
+                       action: str, rationale: str, ignore_lock: bool,
+                       record_extra: Dict[str, Any]) -> Dict[str, Any]:
+    """One browser edit of a reference workbook, on the path every other takes.
+
+    Refuse a link we cannot write through, warn once on an Excel lock, refuse
+    a workbook openpyxl would flatten, archive the old bytes, edit, check the
+    result against the edit, audit. Returns the mutator's summary with the
+    archive, audit log and shared-master fields."""
+    cfg = load_config()
+    master = _edit_target_or_403(ref_dir, target)
+    excel_lock = _warn_if_open_in_excel(target, ignore_lock)
+    _refuse_if_fragile(target)
+    old_sha, archived = _backup_ref_file(ref_dir, target, _archive_dir_for(ref_dir, master))
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False,
+                                     dir=str(ref_dir)) as tf:
+        json.dump(plan, tf)
+        tmp_json = tf.name
+    try:
+        result = subprocess.run(
+            conda_python_cmd(cfg, _REF_CELL_EDIT_CODE, [str(target), tmp_json]),
+            text=True, capture_output=True,
+        )
+    finally:
+        Path(tmp_json).unlink(missing_ok=True)
+    if result.returncode != 0:
+        lines = (result.stderr or "").strip().splitlines()
+        err = lines[-1] if lines else ""
+        guard_tripped = err.startswith("ERR:shrank") or err.startswith("ERR:changed")
+        if archived and guard_tripped:
+            # The saved file is not what the edit should have made. Put the
+            # original back rather than leave the person to find .history/.
+            shutil.copy2(archived, target)
+        elif archived and _sha256_of_path(target) == old_sha:
+            Path(archived).unlink(missing_ok=True)
+        what = err.split(":", 2)[2] if err.count(":") >= 2 else ""
+        if err.startswith("ERR:moved_col"):
+            detail = (f"{target.name} changed since this list was read: the column no "
+                      "longer holds this group. Nothing was changed; the list has been read again.")
+        elif err.startswith("ERR:moved"):
+            detail = (f"{target.name} changed since this list was read: '{what}' is not "
+                      "where it was, or is there more than once. Nothing was changed; "
+                      "the list has been read again.")
+        elif err.startswith("ERR:dup"):
+            detail = f"'{what}' is already in {target.name}. Nothing was changed."
+        elif err.startswith("ERR:blank"):
+            detail = "An entry cannot be blank: use Remove to take it out. Nothing was changed."
+        elif guard_tripped:
+            detail = (f"Refused: the saved {target.name} differed from the edit outside the "
+                      "cells it meant to change. The original was put back; nothing was changed.")
+        else:
+            detail = f"The edit failed: {(result.stderr or '').strip()[-400:]}"
+        raise HTTPException(status_code=500 if guard_tripped else 400, detail=detail)
+    try:
+        summary = json.loads(result.stdout.strip() or "{}")
+    except json.JSONDecodeError:
+        summary = {}
+    new_sha = _sha256_of_path(target)
+    if not summary.get("changed"):
+        if archived and new_sha == old_sha:
+            Path(archived).unlink(missing_ok=True)
+        return {**summary, "ok": True, "no_change": True, "filename": target.name}
+    record = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "action": action,
+        "reference": ref_name,
+        "filename": target.name,
+        "user": _current_os_user(),
+        "rationale": (rationale or "").strip(),
+        **record_extra,
+        "changed": summary.get("changed", []),
+        "deleted_rows": summary.get("deleted_rows", []),
+        "cleared_rows": summary.get("cleared_rows", []),
+        "old_sha256": old_sha,
+        "new_sha256": new_sha,
+        "archived_old": archived,
+        "target": str(target),
+        **_shared_master_fields(ref_dir, master),
+        **({"edited_over_excel_lock": excel_lock} if excel_lock else {}),
+    }
+    audit_path = _t39_audit_append(record, _archive_dir_for(ref_dir, master))
+    return {
+        **summary,
+        "ok": True,
+        "filename": target.name,
+        "archived_old": archived,
+        "audit_log": audit_path,
+        **_shared_master_fields(ref_dir, master),
+    }
+
+
+def _require_rationale(rationale: str) -> str:
+    text = (rationale or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="A rationale is required")
+    return text
+
+
+class MetadataEditRowRequest(BaseModel):
+    row: int = 0
+    original: str
+    display_name: str = ""
+    new_original: str
+    new_display_name: str
+    rationale: str = ""
+    ignore_lock: bool = False
+
+
+@app.post("/api/references/{ref_name}/metadata/edit-row")
+def ref_metadata_edit_row(ref_name: str, payload: MetadataEditRowRequest):
+    """Change one metadata row's stored name and/or display label, in place.
+
+    Like Add, no rationale is asked: a label is not a filter. The edit is still
+    archived and audited."""
+    ref_dir = _ref_dir_or_404(ref_name)
+    target = _metadata_path(ref_dir)
+    if target is None:
+        raise HTTPException(status_code=404, detail="This reference has no metadata file.")
+    new_orig = (payload.new_original or "").strip()
+    new_disp = (payload.new_display_name or "").strip()
+    if not new_orig or not new_disp:
+        raise HTTPException(status_code=400, detail=(
+            "Both the original name and the display label are needed. To take a "
+            "sample's label away, use Remove."))
+    plan = {"mode": "rows", "op": "set", "keys": [1, 2], "owned": [1, 2],
+            "target": {"row": payload.row,
+                       "expect": [payload.original, payload.display_name]},
+            "set": {"1": new_orig, "2": new_disp}}
+    return _run_ref_cell_edit(
+        ref_name, ref_dir, target, plan, "metadata_edit_row", payload.rationale,
+        payload.ignore_lock,
+        {"was": [payload.original.strip(), payload.display_name.strip()],
+         "now": [new_orig, new_disp]})
+
+
+class MetadataRemoveRowsRequest(BaseModel):
+    rows: List[Dict[str, Any]]      # {row, original, display_name}
+    rationale: str
+    ignore_lock: bool = False
+
+
+@app.post("/api/references/{ref_name}/metadata/remove-rows")
+def ref_metadata_remove_rows(ref_name: str, payload: MetadataRemoveRowsRequest):
+    """Take samples' labels out of the metadata. Each sample then goes by its
+    VCF file name in trees and tables."""
+    rationale = _require_rationale(payload.rationale)
+    ref_dir = _ref_dir_or_404(ref_name)
+    target = _metadata_path(ref_dir)
+    if target is None:
+        raise HTTPException(status_code=404, detail="This reference has no metadata file.")
+    targets = [{"row": int(r.get("row") or 0),
+                "expect": [str(r.get("original", "")), str(r.get("display_name", ""))]}
+               for r in payload.rows if str(r.get("original", "")).strip()]
+    if not targets:
+        raise HTTPException(status_code=400, detail="No rows were given.")
+    plan = {"mode": "rows", "op": "remove", "keys": [1, 2], "owned": [1, 2],
+            "targets": targets}
+    return _run_ref_cell_edit(
+        ref_name, ref_dir, target, plan, "metadata_remove_rows", rationale,
+        payload.ignore_lock, {})
+
+
+def _remove_list_file(ref_dir: Path) -> Path:
+    files = [f for f in ref_dir.glob("*remove_from_analysis*.xlsx")
+             if not f.name.startswith("~$")]
+    if not files:
+        raise HTTPException(status_code=404, detail=(
+            "No remove_from_analysis file found for this reference. Create one from template first."))
+    return files[0]
+
+
+class RemoveEntryEditRequest(BaseModel):
+    row: int = 0
+    name: str
+    new_name: str
+    rationale: str
+    ignore_lock: bool = False
+
+
+@app.post("/api/references/{ref_name}/remove-from-analysis/edit-entry")
+def ref_remove_edit_entry(ref_name: str, payload: RemoveEntryEditRequest):
+    """Rename one remove-list entry. A metadata display name is written as the
+    VCF file name vsnp3 matches, as Add does."""
+    rationale = _require_rationale(payload.rationale)
+    ref_dir = _ref_dir_or_404(ref_name)
+    target = _remove_list_file(ref_dir)
+    given = (payload.new_name or "").strip()
+    if not given:
+        raise HTTPException(status_code=400, detail=(
+            "An entry cannot be blank: use Remove to take it out. Nothing was changed."))
+    aliases = name_aliases.for_reference_dir(ref_dir)
+    written = given
+    stored = aliases.original_of(given) if aliases else None
+    if stored and stored != name_aliases.vsnp3_file_keys(given)[-1]:
+        written = stored
+    translated = {given: written} if written != given else {}
+    plan = {"mode": "rows", "op": "set", "keys": [1], "owned": [1],
+            "target": {"row": payload.row, "expect": [payload.name]},
+            "set": {"1": written}}
+    out = _run_ref_cell_edit(
+        ref_name, ref_dir, target, plan, "remove_from_analysis_edit_entry", rationale,
+        payload.ignore_lock,
+        {"was": payload.name.strip(), "now": written,
+         **({"translated": translated} if translated else {})})
+    return {**out, "written": written, "translated": translated}
+
+
+class RemoveEntriesRemoveRequest(BaseModel):
+    entries: List[Dict[str, Any]]   # {row, name}
+    rationale: str
+    ignore_lock: bool = False
+
+
+@app.post("/api/references/{ref_name}/remove-from-analysis/remove-entries")
+def ref_remove_remove_entries(ref_name: str, payload: RemoveEntriesRemoveRequest):
+    """Take entries off the remove list: those samples are analysed again from
+    the next Step 2 run on this reference."""
+    rationale = _require_rationale(payload.rationale)
+    ref_dir = _ref_dir_or_404(ref_name)
+    target = _remove_list_file(ref_dir)
+    targets = [{"row": int(e.get("row") or 0), "expect": [str(e.get("name", ""))]}
+               for e in payload.entries if str(e.get("name", "")).strip()]
+    if not targets:
+        raise HTTPException(status_code=400, detail="No entries were given.")
+    plan = {"mode": "rows", "op": "remove", "keys": [1], "owned": [1], "targets": targets}
+    return _run_ref_cell_edit(
+        ref_name, ref_dir, target, plan, "remove_from_analysis_remove_entries", rationale,
+        payload.ignore_lock, {})
+
+
+def _define_filter_target_column(ref_dir: Path, group: str, all_groups: bool):
+    """(file, layout, column) for one group's filter list, or an HTTP error."""
+    target, why = sample_groups.define_filter_of(ref_dir)
+    if target is None:
+        raise HTTPException(status_code=404, detail=f"No filter file: {why}.")
+    try:
+        layout = _define_filter_layout(target)
+    except Exception as exc:  # noqa: BLE001 — say why instead of a bare 500
+        raise HTTPException(status_code=500, detail=f"{target.name} could not be read: {exc}")
+    column = _define_filter_column(layout, group or "", all_groups)
+    if column is None:
+        what = "All column" if all_groups else f"group named '{group}'"
+        raise HTTPException(status_code=404, detail=f"{target.name} has no {what}.")
+    return target, layout, column
+
+
+@app.get("/api/references/{ref_name}/define-filter/group-entries")
+def ref_define_filter_group_entries(ref_name: str, group: str = "", all_groups: int = 0):
+    """The positions one group's column leaves out (or column A's, for every
+    group), each with its Excel row: what the Reference Editor lists to edit."""
+    ref_dir = _ref_dir_or_404(ref_name)
+    target, _layout, column = _define_filter_target_column(ref_dir, group, bool(all_groups))
+    writable, why_not = True, ""
+    try:
+        _edit_target_or_403(ref_dir, target)
+    except HTTPException as exc:
+        writable, why_not = False, str(exc.detail)
+    entries = []
+    for row, text in zip(column.get("entry_rows") or [], column["entries"]):
+        entries.append({"row": row, "text": text,
+                        "range": "-" in text.rpartition(":")[2],
+                        "valid": _parse_filter_entry(text) is not None})
+    return {
+        "file": target.name,
+        "group": column["name"] or "All",
+        "all_groups": bool(all_groups),
+        "column": column["letter"],
+        "columns": column.get("columns", 1),
+        "defining": column.get("defining", []),
+        "entries": entries,
+        "writable": writable,
+        "not_writable_reason": why_not,
+    }
+
+
+class DefineFilterEditPositionRequest(BaseModel):
+    group: str = ""
+    all_groups: bool = False
+    row: int = 0
+    old: str
+    new: str
+    rationale: str
+    ignore_lock: bool = False
+
+
+@app.post("/api/references/{ref_name}/define-filter/edit-position")
+def ref_define_filter_edit_position(ref_name: str, payload: DefineFilterEditPositionRequest):
+    """Change one filter entry in a group's column: a position, or a range.
+
+    The new text is checked as Add checks it (a sequence of this reference,
+    within its length, low to high) and written as the SNP tables spell it."""
+    rationale = _require_rationale(payload.rationale)
+    ref_dir = _ref_dir_or_404(ref_name)
+    target, layout, column = _define_filter_target_column(
+        ref_dir, payload.group, payload.all_groups)
+    old = (payload.old or "").strip()
+    # Judge the new text against the column as it would be without the old one,
+    # so narrowing a range is not refused as "already listed".
+    others = [e for e in column["entries"] if e != old]
+    try:
+        to_add, skipped = _plan_filter_positions(
+            [payload.new], layout, {**column, "entries": others}, payload.all_groups,
+            ref_contigs.reference_contigs(ref_dir))
+    except HTTPException as exc:
+        # Add's wording; this is a change, and nothing was changed.
+        raise HTTPException(status_code=exc.status_code, detail=str(exc.detail).replace(
+            "Nothing was added.", "Nothing was changed."))
+    if not to_add:
+        why = skipped[0]["why"] if skipped else "nothing to write"
+        raise HTTPException(status_code=400, detail=(
+            f"'{payload.new.strip()}' is not written: {why}. Nothing was changed; "
+            "to drop the old entry, use Remove."))
+    new = to_add[0]
+    plan = {"mode": "column", "op": "set", "column": column["column"],
+            "name": column["name"], "target": {"row": payload.row, "expect": old},
+            "value": new}
+    out = _run_ref_cell_edit(
+        ref_name, ref_dir, target, plan, "define_filter_edit_position", rationale,
+        payload.ignore_lock,
+        {"group": column["name"] or "All", "all_groups": payload.all_groups,
+         "column": column["letter"], "was": old, "now": new})
+    return {**out, "group": column["name"] or "All", "column": column["letter"], "written": new}
+
+
+class DefineFilterRemovePositionsRequest(BaseModel):
+    group: str = ""
+    all_groups: bool = False
+    entries: List[Dict[str, Any]]   # {row, text}
+    rationale: str
+    ignore_lock: bool = False
+
+
+@app.post("/api/references/{ref_name}/define-filter/remove-positions")
+def ref_define_filter_remove_positions(ref_name: str, payload: DefineFilterRemovePositionsRequest):
+    """Take filter entries out of a group's column, closing the column up.
+    Those positions are in that group's SNP table again from the next Step 2."""
+    rationale = _require_rationale(payload.rationale)
+    ref_dir = _ref_dir_or_404(ref_name)
+    target, _layout, column = _define_filter_target_column(
+        ref_dir, payload.group, payload.all_groups)
+    targets = [{"row": int(e.get("row") or 0), "expect": str(e.get("text", ""))}
+               for e in payload.entries if str(e.get("text", "")).strip()]
+    if not targets:
+        raise HTTPException(status_code=400, detail="No positions were given.")
+    plan = {"mode": "column", "op": "remove", "column": column["column"],
+            "name": column["name"], "targets": targets}
+    out = _run_ref_cell_edit(
+        ref_name, ref_dir, target, plan, "define_filter_remove_positions", rationale,
+        payload.ignore_lock,
+        {"group": column["name"] or "All", "all_groups": payload.all_groups,
+         "column": column["letter"]})
+    return {**out, "group": column["name"] or "All", "column": column["letter"]}
 
 
 class RefCreateFileRequest(BaseModel):

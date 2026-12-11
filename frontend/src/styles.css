@@ -1664,6 +1664,80 @@ button .elapsed,
   flex: 1;
   min-width: 0;
 }
+/* A Reference Editor card's title with its Expand at the right. */
+.ref-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+.ref-editor-head h3 { flex: 1 1 auto; min-width: 0; }
+/* A card over most of the window, as the panes' Expand does. */
+.ref-editor-card.is-expanded {
+  position: fixed;
+  inset: 16px;
+  z-index: 45;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 12px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+}
+
+/* A workbook's entries, to edit and remove in the browser (RefEntryList.jsx). */
+.ref-entries { margin: 0.3em 0 0.6em; font-size: 0.82em; }
+.ref-entries-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  flex-wrap: wrap;
+  margin-bottom: 0.3em;
+}
+.ref-entries-filter { flex: 1 1 12em; min-width: 8em; max-width: 26em; }
+.ref-entries-count { white-space: nowrap; }
+.ref-entries-bar button { font-size: 0.95em; padding: 2px 9px; }
+.ref-entries-bar .ref-remove-picked { color: var(--danger); border-color: var(--danger); }
+.ref-entries-head {
+  padding: 0.25em 0.5em;
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-weight: 600;
+}
+.ref-entries-rows {
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 0 0 4px 4px;
+  background: var(--panel);
+  color: var(--text);
+}
+.ref-entries.is-expanded .ref-entries-rows { max-height: max(16em, calc(100vh - 24em)); }
+.ref-entries-row {
+  padding: 0.15em 0.5em;
+  min-height: 1.9em;
+  border-bottom: 1px solid var(--border);
+}
+.ref-entries-row:hover { background: var(--panel-2); }
+.ref-entries-row.is-picked,
+.ref-entries-row.is-editing { background: var(--panel-2); }
+.ref-entries-cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ref-entries-cell.mono,
+.ref-entries-cell input.mono { font-family: monospace; }
+.ref-entries-cell input { width: 100%; box-sizing: border-box; font-size: 1em; padding: 2px 6px; }
+.ref-entries-actions { display: flex; gap: 0.3em; justify-content: flex-end; }
+.ref-entries-actions button { font-size: 0.9em; padding: 1px 8px; }
+.ref-entries-flag { margin-left: 0.6em; font-family: sans-serif; font-style: italic; color: var(--muted); }
+.ref-entries-flag.warn { font-style: normal; font-weight: 600; color: var(--danger); }
+.ref-entries-flag.alone { margin-left: 0; }
+.ref-entries-empty { padding: 0.5em; }
+.ref-entries-status { margin: 0 0 0.35em; font-size: 1.04em; }
+
 /* "Find a sample" hit list. Dense on purpose: the answer is usually one or
    two rows, and the point is to read file + cell + text at a glance. */
 .ref-find-hits { border-collapse: collapse; width: 100%; }

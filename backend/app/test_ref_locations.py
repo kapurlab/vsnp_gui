@@ -328,6 +328,54 @@ def test_cannot_open(tmp: Path) -> None:
         os.chmod(site.site_list, 0o644)
 
 
+def test_closed_reference_folders(tmp: Path) -> None:
+    print("[a location this account can open, holding reference folders it cannot]")
+    # SciComp, 2026-12-11: the location opened, its reference folders were
+    # 0700 for their owner, and the row said "no references found here".
+    site = Site(tmp / "cf")
+    loc = (tmp / "cf" / "training_deps").resolve()
+    open_ref = make_ref(loc, "Mycobacterium_AF2122")
+    shut = [make_ref(loc, n) for n in ("ASFV_Georgia", "Brucella_suis1")]
+    (loc / "notes").mkdir()                      # an ordinary folder, readable, no refs
+    empty = (tmp / "cf" / "empty").resolve()
+    empty.mkdir()
+    site.site_list.parent.mkdir()
+    site.site_list.write_text(f"{loc}\n{empty}\n")
+    site.site_list.with_name(".reference_locations.txt.seeded").write_text("test\n")
+    for d in shut:
+        os.chmod(d, 0)                           # this test runs as the owner: 0 stands in for "someone else's 0700"
+    try:
+        got, err = call(M.ref_paths)
+        check("GET answers", err is None)
+        r = rows(got) if got else {}
+        row = r.get(str(loc), {})
+        check("the readable reference is still provided", row.get("provides") == 1
+              and [x["name"] for x in got["references"]] == ["Mycobacterium_AF2122"])
+        check("the folders it cannot open are counted and named",
+              row.get("closed") == 2 and row.get("closed_names") == ["ASFV_Georgia", "Brucella_suis1"])
+        fix = row.get("fix") or {}
+        check("...with a fix that opens the whole location, so later folders are readable too",
+              fix.get("cases") == ["location_subfolders_closed"]
+              and any(str(loc) in c and "-R" in c for c in fix.get("commands", [])))
+        check("...whose problem names the folder, its owner and mode, and what is lost",
+              "ASFV_Georgia" in fix.get("problem", "") and "mode 0000" in fix.get("problem", "")
+              and "and 1 more" in fix.get("problem", "") and "not listed" in fix.get("problem", ""))
+        check("...and names the owner, who can run it without an admin",
+              fix.get("owner") == refs._owner(shut[0]))
+        e = r.get(str(empty), {})
+        check("an empty location is still just empty: nothing closed, no fix",
+              e.get("closed") == 0 and e.get("fix") is None and e.get("provides") == 0)
+        check("the run lookup is unchanged for the open reference",
+              M._reference_dir_named(site.load(), "Mycobacterium_AF2122") == open_ref)
+    finally:
+        for d in shut:
+            os.chmod(d, 0o755)
+    got, _ = call(M.ref_paths)
+    row = rows(got).get(str(loc), {}) if got else {}
+    check("once opened, all three are references and nothing is reported closed",
+          row.get("provides") == 3 and row.get("closed") == 0 and row.get("fix") is None)
+
+
 def test_stored_in(tmp: Path) -> None:
     print("[the payload says where the locations are stored]")
     site = Site(tmp / "si")
@@ -391,6 +439,7 @@ def main() -> int:
         test_seeding(tmp)
         test_site_and_personal(tmp)
         test_cannot_open(tmp)
+        test_closed_reference_folders(tmp)
         test_stored_in(tmp)
     finally:
         M.load_config, M.save_config = saved

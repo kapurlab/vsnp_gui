@@ -622,7 +622,11 @@ function RefFixBox({ fix, personal }) {
   return (
     <div className="note warning" style={{margin:"0.3em 0 0.5em", minWidth:0, overflowWrap:"anywhere"}}>
       <strong>{fix.problem}</strong>
-      <div style={{marginTop:"0.3em"}}>Ask an admin to run:</div>
+      <div style={{marginTop:"0.3em"}}>
+        {fix.owner && fix.owner !== "root" && fix.owner !== "unknown"
+          ? <>Ask {fix.owner} (the owner) or an admin to run:</>
+          : <>Ask an admin to run:</>}
+      </div>
       <FixCommands lines={fix.commands} what="the commands" />
       {nfs4 ? (
         <>
@@ -8659,6 +8663,15 @@ export default function App() {
                         stat = <span style={{color:"var(--warning, #b26a00)"}}>{loc.reason || "cannot open"} — contributes nothing</span>;
                       } else if (!loc.exists) {
                         stat = <span style={{color:"var(--warning, #b26a00)"}}>path not found — contributes nothing</span>;
+                      } else if (loc.closed > 0) {
+                        // Folders here this account may not open: references it
+                        // cannot see. Never "no references found here".
+                        const names = (loc.closed_names || []).join(", ");
+                        const more = loc.closed - (loc.closed_names || []).length;
+                        stat = <span style={{color:"var(--warning, #b26a00)"}}>
+                          {loc.provides > 0 ? `provides ${loc.provides} reference${loc.provides === 1 ? "" : "s"}; ` : ""}
+                          cannot open {loc.closed} folder{loc.closed === 1 ? "" : "s"} here ({names}{more > 0 ? ` and ${more} more` : ""}) — any references in {loc.closed === 1 ? "it are" : "them are"} not listed
+                        </span>;
                       } else if (loc.provides > 0 && loc.shadowed > 0) {
                         stat = <span className="muted">provides {loc.provides} reference{loc.provides === 1 ? "" : "s"}; {loc.shadowed} more here {loc.shadowed === 1 ? "is a duplicate" : "are duplicates"} of an earlier location</span>;
                       } else if (loc.provides > 0) {

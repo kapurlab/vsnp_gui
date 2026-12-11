@@ -1081,13 +1081,7 @@ def location_fix(cfg: Dict, root: Path) -> Optional[Dict]:
     linux = Path(_PROC_MOUNTS).exists()
     if whole_tree:
         problem = (f"Account {ctx.account} may not open {_describe(blocker)}.")
-        if same_group:
-            posix = [f"chmod -R g+rX {_q(blocker)}"]
-        elif linux:
-            posix = [f"setfacl -R -m {_q(f'g:{g}:rX,d:g:{g}:rX')} {_q(blocker)}"]
-        else:
-            posix = [f"chgrp -R {_q(g)} {_q(blocker)}", f"chmod -R g+rX {_q(blocker)}"]
-        nfs4 = [f"nfs4_setfacl -R -a {_q(ctx.ace('fd', 'RX'))} {_q(blocker)}"]
+        posix, nfs4 = _open_tree_commands(ctx, blocker, same_group)
     else:
         problem = (f"Account {ctx.account} may not pass through {_describe(blocker)}, "
                    f"on the way to {root}.")
@@ -1101,7 +1095,54 @@ def location_fix(cfg: Dict, root: Path) -> Optional[Dict]:
     return {"cases": ["location_cannot_open"], "problem": problem, "commands": posix,
             "nfs4_commands": nfs4 if ctx.fs == "nfs4" else [],
             "filesystem": ctx.fs, "notes": ctx.notes,
+            "owner": _owner(blocker),
             "recheck": [f"ls -ld {_q(blocker)}"]}
+
+
+def _open_tree_commands(ctx, top: Path, same_group: bool) -> Tuple[List[str], List[str]]:
+    """(POSIX commands, NFSv4 commands) that let the site's group read `top`
+    and everything under it, now and for what is added later."""
+    g = ctx.group
+    if same_group:
+        posix = [f"chmod -R g+rX {_q(top)}"]
+    elif Path(_PROC_MOUNTS).exists():
+        posix = [f"setfacl -R -m {_q(f'g:{g}:rX,d:g:{g}:rX')} {_q(top)}"]
+    else:
+        posix = [f"chgrp -R {_q(g)} {_q(top)}", f"chmod -R g+rX {_q(top)}"]
+    nfs4 = [f"nfs4_setfacl -R -a {_q(ctx.ace('fd', 'RX'))} {_q(top)}"]
+    return posix, nfs4
+
+
+def subfolders_fix(cfg: Dict, root: Path, blocked: List[Path]) -> Optional[Dict]:
+    """For a location this account CAN open, holding folders it cannot.
+
+    vsnp3 reads a reference from a folder inside the location, so a folder
+    this account may not open is a reference it cannot see. It used to be
+    passed over as "not a reference", and the location reported "no references
+    found here": a permissions problem described as an empty folder (SciComp,
+    2026-12-11, a location whose reference folders were mode 0700 for their
+    owner). The remedy opens the whole location, so the folders added to it
+    later are readable too."""
+    if not blocked or in_home_folder(str(root)):
+        return None
+    site = site_list_file(cfg)
+    ctx = _FixContext(cfg, site.parent if site else root)
+    try:
+        same_group = all(_group_name(p.stat().st_gid) == ctx.group for p in [root, *blocked])
+    except OSError:
+        same_group = False
+    first = blocked[0]
+    more = len(blocked) - 1
+    problem = (f"Account {ctx.account} may not open {len(blocked)} of the folders in {root}"
+               f" — {_describe(first)}" + (f" and {more} more" if more else "")
+               + ". Any references in them are not listed.")
+    posix, nfs4 = _open_tree_commands(ctx, root, same_group)
+    owners = sorted({_owner(p) for p in blocked})
+    return {"cases": ["location_subfolders_closed"], "problem": problem, "commands": posix,
+            "nfs4_commands": nfs4 if ctx.fs == "nfs4" else [],
+            "filesystem": ctx.fs, "notes": ctx.notes,
+            "owner": owners[0] if len(owners) == 1 else "",
+            "recheck": [f"ls -l {_q(root)}"]}
 
 
 # --------------------------------------------------------------------------
@@ -1119,16 +1160,24 @@ _REF_CONTENT_SUFFIXES = {
 }
 
 
-def _is_reference_dir(d: Path) -> bool:
+def _reference_dir_state(d: Path) -> str:
+    """"ref" (holds reference-shaped files), "no", or "closed": this account
+    may not open it, so whether it is a reference cannot be known here."""
     try:
         for entry in d.iterdir():
             if entry.name.startswith("."):
                 continue
             if entry.is_file() and entry.suffix.lower() in _REF_CONTENT_SUFFIXES:
-                return True
+                return "ref"
+    except PermissionError:
+        return "closed"
     except OSError:
-        return False
-    return False
+        return "no"
+    return "no"
+
+
+def _is_reference_dir(d: Path) -> bool:
+    return _reference_dir_state(d) == "ref"
 
 
 def _same_dir(a: Path, b: Path) -> bool:
@@ -1223,6 +1272,7 @@ def survey(cfg: Dict) -> Dict:
     by_name: Dict[str, Dict] = {}
     order: List[str] = []
     opened: Dict[str, Tuple[str, Optional[str]]] = {}
+    closed: Dict[str, List[Path]] = {}     # location -> folders this account may not open
     listed_library: Optional[str] = None   # the library folder, when a list has it too
     for e in entries:
         parent = Path(e["path"])
@@ -1236,7 +1286,10 @@ def survey(cfg: Dict) -> Dict:
                         continue
                 except OSError:
                     continue
-                if not _is_reference_dir(child):
+                kind = _reference_dir_state(child)
+                if kind == "closed":
+                    closed.setdefault(e["path"], []).append(child)
+                if kind != "ref":
                     continue
             entry = by_name.get(child.name)
             if entry is None:
@@ -1284,7 +1337,12 @@ def survey(cfg: Dict) -> Dict:
             "shadowed": dups.get(key, 0),
             "removable": not library and (e["source"] == PERSONAL or status["writable"]),
             "implicit": library,
-            "fix": location_fix(cfg, Path(e["path"])) if state == "cannot_open" else None,
+            # Folders inside it this account may not open: references it cannot
+            # see, which must not read as "no references found here".
+            "closed": len(closed.get(e["path"], [])),
+            "closed_names": [p.name for p in closed.get(e["path"], [])[:3]],
+            "fix": (location_fix(cfg, Path(e["path"])) if state == "cannot_open"
+                    else subfolders_fix(cfg, Path(e["path"]), closed.get(e["path"], []))),
         })
     return {"entries": entries, "references": refs, "locations": locations,
             "site": status, "notes": notes, "site_fix": site_list_fix(cfg),

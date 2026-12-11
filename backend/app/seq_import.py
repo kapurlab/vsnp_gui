@@ -84,6 +84,13 @@ from app.ont_import import safe_sample_name  # noqa: E402
 
 VP1_MIN, VP1_MAX = ctx.VP1_MIN, ctx.VP1_MAX
 MIN_RECORD = 600            # under this a record is refused: partial VP1 makes gappy alignments
+# A single Sanger read is judged by how much of VP1 it covers, not by the
+# 600 nt a deposited record must have: the read's length says how far the
+# signal carried, and a read that covers 300 good bases of VP1 types as
+# surely as a whole gene. Its VP1 is written padded with N over the template
+# span, so the called fraction is honest and the VP1 tree's own gate on it
+# (50 percent by default) decides whether the read is placed.
+TRACE_VP1_MIN = 300
 MIN_VP1_COVERAGE = ctx.MIN_VP1_COVERAGE
 # The per-sample record of an import, in step1/<name>/. Written under the
 # neutral name since v0.4.155, when importing stopped being FMDV-only; the
@@ -553,6 +560,13 @@ def describe_records(records: List[Dict], mode: str = "fmdv") -> None:
         r.setdefault("problem", "")
         r["vp1"] = None
         r["simulatable"] = simulatable_bases(seq)
+        if mode == "fmdv" and r.get("kind") == "ab1":
+            # A trace is never a VP1 record to take whole: it is sliced, and
+            # the slicer's floor is TRACE_VP1_MIN bases of VP1, checked there.
+            r["class"] = "trace" if len(seq) >= TRACE_VP1_MIN else "short"
+            if r["class"] == "short":
+                r["problem"] = f"{len(seq)} nt left after quality trimming is under {TRACE_VP1_MIN}: too little of a read to place"
+            continue
         if r["class"] == "short":
             r["problem"] = (f"{len(seq)} nt is under {MIN_RECORD}: partial VP1 makes gappy alignments"
                             if mode == "fmdv" else
@@ -770,6 +784,12 @@ def locate_vp1(records: List[Dict], lib: Path, project_dir: Optional[Path], blas
             r["serotype_note"] = f"header says {stated}, nearest panel VP1 is {hit_sero} ({f[1]})"
         r["meta"]["serotype"] = stated or hit_sero
         r["panel_hit"] = {"name": f[1], "identity": float(f[2]), "aligned": int(f[3])}
+        # A VP1-length FASTA record is taken whole. A Sanger trace (class
+        # "trace", whatever its length) is not: a read carries primer and
+        # flanking bases at both ends and runs on whichever strand was
+        # sequenced, so it goes to the slicer with the long records, which
+        # cuts it at the template's ends and turns a reverse read round.
+        # Taken whole, a reverse read would go into the VP1 tree backwards.
         if r["class"] == "vp1":
             cov = int(f[3]) / int(f[8])
             if cov < MIN_VP1_COVERAGE:
@@ -782,24 +802,48 @@ def locate_vp1(records: List[Dict], lib: Path, project_dir: Optional[Path], blas
             long_by_sero.setdefault(r["meta"]["serotype"], []).append(r)
     for sero, group in long_by_sero.items():
         templates = context_vp1(lib, project_dir, sero)
+        sero_panel = [(n, s) for n, s in panel if ctx.serotype_of(n) == sero]
         if not templates:
             for r in group:
                 r["problem"] = f"no VP1 set for serotype {sero} to cut VP1 against"
             continue
         skipped: collections.Counter = collections.Counter()
-        items = [({"serotype": sero, "topotype": "", "accession": f"q{i}"}, r["sequence"]) for i, r in enumerate(group)]
-        sliced = ctx.slice_vp1(sero, items, templates, blastn, threads, VP1_MIN, VP1_MAX, skipped)
-        by_acc = {m["accession"]: (m, s) for m, s in sliced}
-        for i, r in enumerate(group):
-            got = by_acc.get(f"q{i}")
+        # Deposited records must hold the whole gene; a single read need only
+        # cover TRACE_VP1_MIN bases of it, and its slice is padded with N over
+        # the template bases it did not reach.
+        traces = [r for r in group if r["class"] == "trace"]
+        records_ = [r for r in group if r["class"] != "trace"]
+        by_acc: Dict[str, Tuple[Dict, str]] = {}
+        for sub, lo, min_aligned in ((records_, VP1_MIN, ctx.MIN_QUERY_ALIGNED), (traces, TRACE_VP1_MIN, 0.0)):
+            items = [({"serotype": sero, "topotype": "", "accession": f"q{id(r)}"}, r["sequence"]) for r in sub]
+            if items:
+                by_acc.update({m["accession"]: (m, s) for m, s in
+                               ctx.slice_vp1(sero, items, templates, blastn, threads, lo, VP1_MAX, skipped,
+                                             min_aligned=min_aligned, panel=sero_panel)})
+        for r in group:
+            got = by_acc.get(f"q{id(r)}")
+            hit = r.get("panel_hit") or {}
             if got is None:
-                r["problem"] = f"no VP1 could be cut from this {r['class']} record (no usable hit to the {sero} VP1 set)"
+                # The slicer drops a record whose match to the VP1 set is too
+                # partial or whose cut would not be VP1 length. Its panel hit
+                # is known, so say how much of the record that covered.
+                r["problem"] = ((f"this read covers under {TRACE_VP1_MIN} nt of VP1 "
+                                 f"(nearest panel VP1 {hit.get('name', '?')}, {hit.get('aligned', '?')} nt aligned)")
+                                if r["class"] == "trace" else
+                                (f"no VP1 of {VP1_MIN}-{VP1_MAX} nt could be cut from this {r['class']} record: "
+                                 f"it covers too little of VP1, or the cut falls outside that range "
+                                 f"(nearest panel VP1 {hit.get('name', '?')}, {hit.get('aligned', '?')} nt aligned)"))
                 continue
             m, piece = got
             start, end = m["slice"].split("(")[0].split("-")
             r["vp1"] = {"sequence": piece, "start": int(start), "end": int(end), "strand": m["slice"][-2],
                         "region_source": "imported_sliced_from_" + m["region_source"].replace("sliced_from_", ""),
-                        "template": m["slice_template"], "identity": float(m["slice_identity"]), "coverage": None}
+                        "template": m["slice_template"], "identity": float(m["slice_identity"]), "coverage": None,
+                        "span": m.get("slice_span", "")}
+            if r["class"] == "trace":
+                pad_l, pad_r = int(m["slice_pad_left"]), int(m["slice_pad_right"])
+                r["vp1"].update(sequence="N" * pad_l + piece + "N" * pad_r, covered=len(piece),
+                                template_length=int(m["template_length"]))
 
 
 # ------------------------------------------------------------- the preview --
@@ -942,6 +986,12 @@ def build_plan(token: str, rows: List[Dict], project_dir: Path, lib: Path,
             continue
         if fmdv and not rec.get("vp1"):
             errors.append(f"{row.get('name') or rec['header'][:40]}: no VP1 was found in the preview")
+            continue
+        if fmdv and role == "context" and rec.get("kind") == "ab1" and "N" in rec["vp1"]["sequence"]:
+            # The context set holds whole genes; a read that stops inside VP1
+            # is placed on the tree as a sample, with its gaps as N.
+            errors.append(f"{row.get('name') or rec['header'][:40]}: a Sanger read covering {rec['vp1'].get('covered')} of "
+                          f"{rec['vp1'].get('template_length')} nt of VP1 cannot be a context record; import it as a sample")
             continue
         if not fmdv and reads_mode(rec) != "simulated":
             errors.append(f"{row.get('name') or rec['header'][:40]}: no reads can be made from this record")
@@ -1096,7 +1146,10 @@ def write_sample(entry: Dict, project_dir: Path, mode: str = "fmdv", depth: int 
     seq, vp1 = entry["sequence"], entry.get("vp1")
     _write_fasta(d / f"{name}_imported.fasta", entry["header"].split()[0] if entry["header"] else name, seq)
     if vp1:
-        _write_fasta(d / f"{name}_VP1.fasta", f"{name} VP1 {vp1['start']}-{vp1['end']}({vp1['strand']}) of imported record", vp1["sequence"])
+        _write_fasta(d / f"{name}_VP1.fasta",
+                     f"{name} VP1 {vp1['start']}-{vp1['end']}({vp1['strand']}) of imported record"
+                     + (f", {vp1['covered']} of {vp1['template_length']} nt covered, the rest N" if vp1.get("covered") else ""),
+                     vp1["sequence"])
     if entry.get("raw"):
         (d / f"{name}_imported.gb").write_text(entry["raw"])
     now = time.strftime("%Y-%m-%dT%H:%M:%S")

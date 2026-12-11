@@ -11781,15 +11781,33 @@ export default function App() {
                       ) : null
                     ) : (
                     <div className="s2-list-title">
-                      {/* Samples, not files: step2LeftOutSet holds NAMES, so
-                          subtracting it from a file count mixed units the moment
-                          one sample had two files in the folder. */}
-                      {vcfSourceShowLeftOut
-                        ? step2SetSamples.length
-                        : step2SetSamples.length - step2LeftOutSet.size}{" "}
-                      {step2LeftOutSet.size > 0 && !vcfSourceShowLeftOut
-                        ? "samples from this run's ticked sources"
-                        : `samples in ${vcfsFolderName || "vcf_database"}`}
+                      {(() => {
+                        // Files, the unit the folder holds and Run stages: one
+                        // row per file. The first number is everything in the
+                        // folder; the second, shown once anything is held back
+                        // (Step 1 Results, a tick here, the remove list, an
+                        // unticked source), is the files the next Run compares.
+                        const total = vcfSourceSamples.length;
+                        const compared = new Set(step2ComparisonSamples);
+                        const toRun = vcfSourceSamples.filter((r) => compared.has(r.sample)).length;
+                        const nDbs = step2AvailablePanels.filter((p) => p.enabled).length;
+                        return (
+                          <>
+                            {total.toLocaleString()} VCF file{total === 1 ? "" : "s"} in {vcfsFolderName || "vcf_database"}
+                            {toRun !== total ? (
+                              <span className="s2-list-torun">
+                                {" "}· {toRun.toLocaleString()} will be run
+                              </span>
+                            ) : null}
+                            {step2PendingDbAdds > 0 ? (
+                              <span className="s2-list-more">
+                                {" "}· and {step2PendingDbAdds.toLocaleString()} more that Run copies in from the ticked
+                                reference database{nDbs === 1 ? "" : "s"} first
+                              </span>
+                            ) : null}
+                          </>
+                        );
+                      })()}
                     </div>
                     )}
                     {!(vcfSourceOpen && vcfSourceSamples.length > 0)

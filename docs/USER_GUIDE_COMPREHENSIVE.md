@@ -673,8 +673,10 @@ leaves its samples out of the run, even once they have been copied in. Under **M
 your own folder of VCFs, choose copy vs link, set duplicate handling, clear the
 set, or copy the `vcf_database` path.
 
-**N samples in vcf_database** — always on the page under the boxes: everything in
-the set, with per-sample exclude checkboxes. A sample excluded in Step 1 Results is
+**N VCF files in vcf_database** — always on the page under the boxes: everything in
+the set, with per-sample exclude checkboxes. When anything is held back (Step 1
+Results, a tick in the list, the remove list, an unticked source), a second number
+follows it, **· M will be run**: the VCF files the next Run compares. A sample excluded in Step 1 Results is
 already marked there. Above it the pane reports the set's composition by source, and
 under **Run** what the next run compares, including anything Run will copy in first.
 

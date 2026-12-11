@@ -2228,6 +2228,9 @@ th.qc-sorted .qc-sort-arrow { opacity: 1; }
   margin: 2px 0 6px;
   color: var(--text);
 }
+/* The files the next Run compares, beside the folder's total. */
+.s2-list-torun { color: var(--accent); font-weight: 700; }
+.s2-list-more { color: var(--muted); font-weight: 400; }
 .s2-list-panel.is-expanded {
   position: fixed;
   inset: 16px;

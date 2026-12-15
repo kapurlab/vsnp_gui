@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Set
 
 from app.step2_inventory import is_db_vcf, sample_of
-from app.step2_staging import vsnp3_would_remove
+from app.step2_staging import removal_keys, vsnp3_would_remove
 
 
 def vsnp3_visible(run_dir: Path, removal_names: Iterable[str]) -> Set[str]:
@@ -49,6 +49,28 @@ def vsnp3_visible(run_dir: Path, removal_names: Iterable[str]) -> Set[str]:
         if vsnp3_would_remove(name, removal):
             continue
         out.add(sample_of(name))
+    return out
+
+
+def vsnp3_dropped(run_dir: Path, removal_names: Iterable[str]) -> Dict[str, str]:
+    """Staged files vsnp3's -remove_by_name would drop: sample -> the entry.
+
+    Kept apart from a file vsnp3's glob never matches, because the two need
+    different fixes: one is a removal entry, the other a file name. The
+    refusal used to put both under "vsnp3 discovers inputs with glob('*vcf')",
+    which sent people to look at file names that were fine.
+    """
+    removal = set(removal_names)
+    out: Dict[str, str] = {}
+    if not removal:
+        return out
+    for path in glob.glob(os.path.join(str(run_dir), "*vcf")):
+        name = os.path.basename(path)
+        if name.startswith("."):
+            continue
+        hit = sorted(k for k in removal_keys(name) if k in removal)
+        if hit:
+            out[sample_of(name)] = hit[0]
     return out
 
 
@@ -81,10 +103,20 @@ def reconcile(run_dir: Path, requested: Iterable[str], removal_names: Iterable[s
 
     _say("requested but not staged", R - S, "the file was not copied into the run folder")
     _say("staged but not requested", S - R, "the file joined the run without being selected")
+    not_read = S - V - (R - S)
+    dropped = {s: k for s, k in vsnp3_dropped(run_dir, removal_names).items() if s in not_read}
     _say(
-        "staged but unreadable by vsnp3", S - V - (R - S),
+        "staged but unreadable by vsnp3", not_read - set(dropped),
         "vsnp3 discovers inputs with glob('*vcf'), so this file would be counted but never analysed",
     )
+    if dropped:
+        shown = ", ".join(f"{s} (by the entry '{dropped[s]}')" for s in sorted(dropped)[:10])
+        more = f", +{len(dropped) - 10} more" if len(dropped) > 10 else ""
+        problems.append(
+            f"staged but dropped by vsnp3's remove-by-name list: {shown}{more} "
+            "(vsnp3 reads a listed name N as N, N.vcf and N_zc.vcf, so an entry "
+            "spelled as a file name removes that file's sample)"
+        )
     _say("analysable but not requested", V - R, "vsnp3 would compare a sample the run did not ask for")
     return {
         "ok": not problems,

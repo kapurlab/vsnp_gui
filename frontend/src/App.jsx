@@ -6766,10 +6766,18 @@ export default function App() {
     // run record is something a diagnostic lab needs to SEE — keep it in the
     // status note, non-blocking.
     const provWarn = data.provenance_warning ? ` — ⚠ ${data.provenance_warning}` : "";
+    // Ticked samples the run left out anyway (a list changed after the pane
+    // read it). Named, so a run of 97 never passes for the 100 on screen.
+    const leftOut = Array.isArray(data.left_out) ? data.left_out : [];
+    const leftWarn = leftOut.length
+      ? ` — ⚠ ${leftOut.length} ticked sample${leftOut.length === 1 ? " was" : "s were"} left out: ` +
+        leftOut.slice(0, 5).map((x) => `${x.sample} (${x.reason})`).join("; ") +
+        (leftOut.length > 5 ? `; +${leftOut.length - 5} more` : "")
+      : "";
     setStep2SetupMsg(
       (data.status === "queued"
         ? "Step 2 queued — will start when a run slot is free…"
-        : "Step 2 running…") + countSuffix + provWarn
+        : "Step 2 running…") + countSuffix + leftWarn + provWarn
     );
     // List the new comparison. The selection above names a folder the list did
     // not hold yet, so the dropdown showed the previous comparison's name over

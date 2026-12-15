@@ -159,7 +159,7 @@ from app import sample_groups
 from app import step1_index
 from app import stats_workbooks
 from app.fanout import fan_out
-from app.step2_staging import removals_that_bite, stage_step2_vcfs, vsnp3_would_remove
+from app.step2_staging import removal_keys, removals_that_bite, stage_step2_vcfs, vsnp3_would_remove
 from app.step2_inventory import (
     Entry, db_entries, duplicate_samples, is_analyzable, is_db_vcf, import_tail, sample_of,
 )
@@ -9274,7 +9274,12 @@ def step2_run(project: str, payload: Step2Request):
     # when it does not (an older client) fall back to "the whole database minus
     # the removal tiers", which is what the code did before and is still correct
     # for a client that cannot express an allow-list.
-    db_samples = [e.sample for e in db_entries(vcf_source_dir)]
+    db_list = db_entries(vcf_source_dir)
+    db_samples = [e.sample for e in db_list]
+    # Ticked samples the reference's remove list holds back through a file-name
+    # spelling (X_zc.vcf, X_zc), as vsnp3 reads it: sample -> the entry. The
+    # pane reads tier A the same way, so normally none of these is in `include`.
+    ref_dropped: Dict[str, str] = {}
     # The names this request itself supplied, kept for the manifest below: it is
     # the only sample list a comparison folder may write down, because it is the
     # only one the person who started the run already had.
@@ -9303,7 +9308,22 @@ def step2_run(project: str, payload: Step2Request):
         # The removal tiers still apply on top of the allow-list: a sample the
         # reference blocklist forbids is not comparable just because it was
         # named. Tier B's panel exemption has already been applied upstream.
-        requested_samples = sorted(asked - set(effective_removals))
+        #
+        # Each tier as the pane reads it, so the run compares what the pane
+        # counted. Tier A through every spelling vsnp3 gives a listed name (N,
+        # N.vcf, N_zc.vcf): a reference list is written by hand, often as file
+        # names. Tiers B and C by sample name only: the GUI writes them, one
+        # sample per name, and a name there that happens to spell another
+        # sample's file (S1_nanopore left out, S1_nanopore_zc.vcf ticked in) is
+        # not a request to drop that sample. Ames HPC, 2026-12-15: three such
+        # samples were ticked in, counted, and dropped by vsnp3, and the run was
+        # refused on every try.
+        for e in db_list:
+            if e.sample in asked:
+                hit = sorted(k for k in removal_keys(e.analyzable_name) if k in ref_block)
+                if hit:
+                    ref_dropped[e.sample] = hit[0]
+        requested_samples = sorted(asked - set(effective_removals) - set(ref_dropped))
         expected_samples = list(requested_samples)
 
     # Copy the VCFs out of the persistent database into this dated run folder and
@@ -9388,7 +9408,14 @@ def step2_run(project: str, payload: Step2Request):
     # written, and no -remove_by_name is passed. What survives is the case the
     # flag is still here for — the legacy denylist path, where the file lists
     # only names of VCFs sitting in this very folder.
-    staged_removals = removals_that_bite(staged_vcf_names, effective_removals)
+    #
+    # On an allow-list run only tier A goes to vsnp3. Tiers B and C have already
+    # done their work by sample name — what they exclude was never staged — and
+    # handed to vsnp3 they act through its file-name spellings instead, which
+    # can drop a sample the run was asked for (see ref_dropped above). Tier A
+    # stays as belt and braces; with ref_dropped applied it bites nothing.
+    vsnp3_removals = sorted(ref_block) if asked is not None else effective_removals
+    staged_removals = removals_that_bite(staged_vcf_names, vsnp3_removals)
     remove_arg = ""
     remove_file = run_dir / "remove_by_name.xlsx"
     if resume and remove_file.exists():
@@ -9557,7 +9584,7 @@ def step2_run(project: str, payload: Step2Request):
     # sample that silently failed to make the run is exactly what a manifest is
     # for.
     excluded_from_request = (
-        sorted(asked & set(effective_removals)) if asked is not None else []
+        sorted(asked & (set(effective_removals) | set(ref_dropped))) if asked is not None else []
     )
     try:
         (run_dir / "comparison_manifest.json").write_text(
@@ -9664,11 +9691,40 @@ def step2_run(project: str, payload: Step2Request):
         "comparison_count": reconciliation["counts"]["analyzable"],
         "staged_count": copied_vcfs,
         "comparison_samples": reconciliation["analyzable"],
+        # Ticked samples the run left out anyway, each with why. Normally
+        # empty: the pane applies the same lists before it sends `include`. A
+        # sample here means the pane and the lists disagreed (a list changed
+        # after the pane read it), and the GUI names it rather than let a run
+        # of 97 pass for the 100 on screen.
+        "left_out": _left_out_of_request(
+            asked if not resume else None, ref_dropped, ref_block, step1_names, build_names),
         # Non-empty when the run started WITHOUT a provenance record (T-07
         # dispatch failed). The run itself is unaffected; the UI shows this
         # as a warning note, never as a blocking error.
         "provenance_warning": provenance_warning,
     }
+
+
+def _left_out_of_request(asked, ref_dropped, ref_block, step1_names, build_names) -> List[Dict[str, str]]:
+    """The samples a run was asked for and does not compare, each with why,
+    in the order a person would look: the reference's remove list, then Step 1
+    Results, then the sample list."""
+    if not asked:
+        return []
+    out: List[Dict[str, str]] = []
+    for s in sorted(asked):
+        if s in ref_dropped:
+            why = f"on the reference's remove_from_analysis list as {ref_dropped[s]}"
+        elif s in ref_block:
+            why = "on the reference's remove_from_analysis list"
+        elif s in step1_names:
+            why = "excluded in Step 1 Results"
+        elif s in build_names:
+            why = "left out in the sample list"
+        else:
+            continue
+        out.append({"sample": s, "reason": why})
+    return out
 
 
 @app.get("/api/jobs")

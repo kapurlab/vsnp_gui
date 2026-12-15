@@ -2670,3 +2670,25 @@ button.vp1-tab.active span { color: var(--accent-text); opacity: 0.88; }
 /* The two panes of a split row may be narrower than what is in them; without
    this a wide table widens its pane past the page instead of scrolling. */
 .row-grid > .panel { min-width: 0; }
+
+/* ---- Kraken2 databases (KrakenDatabases.jsx, shared by Kraken ID Parse and
+   vSNP: keep this block the same in both) ---- */
+.kdb-group { display: flex; flex-direction: column; gap: 4px; }
+.kdb-row { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; }
+.kdb-row-main { flex: 1; min-width: 0; }
+.kdb-row .ghost, .kdb-again { font-size: 11px; padding: 2px 8px; border-radius: 8px; }
+.kdb-path { overflow-wrap: anywhere; }
+.kdb-active { color: var(--accent); }
+.kdb-bad { color: var(--danger); }
+.kdb-line { font-size: 12px; margin-top: 4px; overflow-wrap: anywhere; }
+.kdb-share { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.kdb-share input { width: auto; margin: 0; }
+.kdb-closed { font-size: 12px; margin-top: 6px; }
+.kdb-closed > summary { cursor: pointer; color: var(--danger); }
+.kdb-fix { margin: 4px 0 6px; font-size: 12px; overflow-wrap: anywhere; }
+.kdb-commands { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0; }
+.kdb-commands pre {
+  flex: 1; min-width: 0; margin: 0; padding: 6px 8px; font-size: 11.5px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+}

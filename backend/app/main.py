@@ -12049,6 +12049,11 @@ _KRAKEN_GUI_ROOT = TOOLS_ROOT / "kraken_id_parse_gui"
 # (test_kraken_target_names.py compares them).
 from app import kraken_target_names as _ktn  # noqa: E402
 
+# The Kraken2 databases both GUIs offer, and the site's shared list of them: a
+# byte-identical copy of that tool's backend/app/kraken_databases.py
+# (test_kraken_databases.py compares them).
+from app import kraken_databases as _kdb  # noqa: E402
+
 try:
     _ktn.migrate_checkout_additions(_KRAKEN_GUI_ROOT)
 except Exception as _exc:  # a carry-over must never stop the app starting
@@ -12066,14 +12071,42 @@ def _kraken_gui_config() -> Dict[str, Any]:
     non-existent default and Kraken dies with "does not contain ... taxo.k2d",
     even though the Kraken GUI runs fine off its configured /srv DB.
     """
-    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    base = Path(xdg) if xdg else (Path.home() / ".config")
-    path = base / "kraken_id_parse_gui" / "config.json"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(_kraken_gui_config_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _kraken_gui_config_path() -> Path:
+    return _ktn.config_dir() / "config.json"
+
+
+def _save_kraken_gui_config(cfg: Dict[str, Any]) -> None:
+    """Save that tool's config.json the way it writes it itself. The caller read
+    it with _kraken_gui_config_for_edit, so every key it holds is kept."""
+    path = _kraken_gui_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(cfg, indent=2, sort_keys=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def _kraken_gui_config_for_edit() -> Dict[str, Any]:
+    """That config, to be changed and saved. A file that is there and cannot be
+    read is refused rather than replaced by one holding only the change."""
+    path = _kraken_gui_config_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("not a settings file")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=(
+            f"Kraken ID Parse's settings, {path}, cannot be read ({exc}), so nothing was saved."))
+    return data
+
 
 # The size the standard build's hash.k2d carries; the umbrella grades it the
 # same way (bin/lib/requirements.py min_bytes).
@@ -12319,25 +12352,60 @@ def kraken_report_taxa(project: str, min_percent: float = 0.01):
     return {"names": rows[:2000], "total": len(rows)}
 
 
+def _kraken_db_survey() -> Dict[str, Any]:
+    """Every Kraken2 database a vSNP-launched run can use, and the one it uses
+    until another is picked: the site's shared list, the ones this user added in
+    either GUI, and the ones bdtools installed. Kraken ID Parse shows the same
+    list, from the same module (kraken_databases.py)."""
+    kgui = _kraken_gui_config()
+    return _kdb.survey(kgui, DB_ROOTS,
+                       chosen=load_config().get("kraken_db", "") or kgui.get("kraken_db", ""),
+                       fallback=_existing_site_kraken_db())
+
+
 @app.get("/api/kraken/dbs")
 def kraken_dbs():
-    """Kraken2 databases available to a vSNP-launched run, and which one a run
-    would use right now. The Kraken ID Parse tool owns DB configuration (its
-    Settings remember every DB added there); this endpoint just mirrors that
-    tool's list so the vSNP Kraken dialog can show it and switch per-run."""
-    cfg = load_config()
-    _kgui = _kraken_gui_config()
-    current = cfg.get("kraken_db", "") \
-        or str(_kgui.get("kraken_db", "") or "").strip() \
-        or _existing_site_kraken_db()
-    options: List[str] = []
-    for p in [current, str(_kgui.get("kraken_db", "") or "").strip(),
-              *(_kgui.get("saved_kraken_dbs") or []),
-              _existing_site_kraken_db()]:
-        p = str(p or "").strip()
-        if p and p not in options:
-            options.append(p)
-    return {"current": current, "databases": options}
+    """The Kraken2 databases the Kraken dialog offers (see _kraken_db_survey)."""
+    return _kraken_db_survey()
+
+
+class KrakenDbAddPayload(BaseModel):
+    path: str
+    # None: the shared list when this account may change it, else the user's own.
+    share: Optional[bool] = None
+
+
+class KrakenDbRemovePayload(BaseModel):
+    path: str
+    source: str = _kdb.YOURS
+
+
+@app.post("/api/kraken/dbs/add")
+def kraken_dbs_add(payload: KrakenDbAddPayload):
+    """Add a Kraken2 database from the Kraken dialog. The user's own go into the
+    Kraken ID Parse config, so both GUIs offer them. A refusal's detail is
+    {"message", "fix", "holds"} (kraken_databases.Refused)."""
+    try:
+        res = _kdb.add(payload.path, _kraken_gui_config_for_edit(), _save_kraken_gui_config,
+                       share=payload.share, fallback=_existing_site_kraken_db())
+    except _kdb.Refused as exc:
+        raise HTTPException(status_code=400, detail=exc.detail())
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Could not save the database list: {exc}")
+    return {"result": res, **_kraken_db_survey()}
+
+
+@app.post("/api/kraken/dbs/remove")
+def kraken_dbs_remove(payload: KrakenDbRemovePayload):
+    """Take a database off the user's list or the shared one; no files go."""
+    try:
+        res = _kdb.remove(payload.path, _kraken_gui_config_for_edit(), _save_kraken_gui_config,
+                          source=payload.source)
+    except _kdb.Refused as exc:
+        raise HTTPException(status_code=400, detail=exc.detail())
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Could not save the database list: {exc}")
+    return {"result": res, **_kraken_db_survey()}
 
 
 @app.get("/api/kraken/blast-dbs")
@@ -12345,9 +12413,8 @@ def kraken_blast_dbs():
     """BLAST databases available to a vSNP-launched Kraken run, and which one a
     run would use right now.
 
-    Same arrangement as /api/kraken/dbs: the Kraken ID Parse tool owns database
-    configuration, and this mirrors its saved list so the vSNP Kraken dialog can
-    offer the same choices. Without this the dialog silently used whatever that
+    The Kraken ID Parse tool owns BLAST database configuration, and this mirrors
+    its saved list so the vSNP Kraken dialog can offer the same choices. Without this the dialog silently used whatever that
     tool last set, with no way to see or change it from here — which is exactly
     what a full identification run BLASTs against."""
     cfg = load_config()
@@ -12529,14 +12596,13 @@ def kraken_run(project: str, payload: KrakenRunRequest):
     #   2. vsnp GUI's own config (if a user set one here)
     #   3. the Kraken ID Parse GUI's config — inherit whatever DB that tool is
     #      already using, so a working Kraken GUI means a working vSNP Kraken run
-    #      (the vSNP GUI has no DB field of its own).
-    #   4. the site database root — ONLY if that DB actually exists on disk. A
+    #   4. Kraken2 only: the first database on the site's shared list that this
+    #      account can open (kraken_databases.survey)
+    #   5. the site database root — ONLY if that DB actually exists on disk. A
     #      new deployment must resolve to "" (and get a pointed error below),
     #      never to another site's layout.
     _kgui = _kraken_gui_config()
-    kraken_db = (payload.kraken_db or "").strip() or cfg.get("kraken_db", "") \
-        or str(_kgui.get("kraken_db", "") or "").strip() \
-        or _existing_site_kraken_db()
+    kraken_db = (payload.kraken_db or "").strip() or _kraken_db_survey()["current"]
     blast_db = (payload.blast_db or "").strip() or cfg.get("blast_db", "") \
         or str(_kgui.get("blast_db", "") or "").strip() \
         or _existing_site_blast_db()
@@ -12544,11 +12610,13 @@ def kraken_run(project: str, payload: KrakenRunRequest):
         raise HTTPException(
             status_code=400,
             detail=(
-                "No Kraken2 database is configured. Set one in the Kraken ID "
-                "Parse tool's Settings — vSNP runs Kraken with the database "
-                "configured there."
+                "There is no Kraken2 database to run with. Add one under Kraken2 "
+                "database in the Run Kraken ID Parse window."
             ),
         )
+    unusable = _kdb.why_unusable(kraken_db)
+    if unusable:
+        raise HTTPException(status_code=400, detail=unusable)
 
     run_dir = project_dir / "kraken" / kraken_sample
     # Guard against two runs racing on the same output dir (they'd clobber each

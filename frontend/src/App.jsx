@@ -20,6 +20,7 @@ import { selectStep2Run, comparisonSamples, unclaimedSamples, listTokens, resolv
 import VirtualRows from "./VirtualRows.jsx";
 import RefEntryList from "./RefEntryList.jsx";
 import TargetNamePicker, { useTargetNames } from "./TargetNames.jsx";
+import KrakenDbPicker, { useKrakenDatabases } from "./KrakenDatabases.jsx";
 import FmdvScopePicker from "./FmdvScopePicker.jsx";
 import FmdvVp1Panel from "./FmdvVp1Panel.jsx";
 import FmdvVp1Results from "./FmdvVp1Results.jsx";
@@ -39,6 +40,15 @@ const KRAKEN_TARGET_ENDPOINTS = {
   add: `${API_BASE}/api/kraken/taxa`,
   remove: `${API_BASE}/api/kraken/taxa/remove`,
   reportTaxa: (project) => `${API_BASE}/api/projects/${encodeURIComponent(project)}/kraken/report-taxa?min_percent=0.01`,
+};
+
+// The Kraken2 databases, likewise: the site's shared list, the ones this user
+// added in either GUI, and the ones bdtools installed. KrakenDatabases.jsx is
+// shared with that tool, byte-identical.
+const KRAKEN_DB_ENDPOINTS = {
+  list: `${API_BASE}/api/kraken/dbs`,
+  add: `${API_BASE}/api/kraken/dbs/add`,
+  remove: `${API_BASE}/api/kraken/dbs/remove`,
 };
 
 // Step 1 Results rows are rendered in chunks: mounting one <tr> per sample
@@ -1023,9 +1033,10 @@ export default function App() {
     open: false, project: "", sample: "", mode: "full", taxon: "", db: "", blastDb: "",
     running: false, jobId: null, status: "idle", log: [],
   });
-  // Kraken2 DBs known to the Kraken ID Parse tool (its Settings own the list);
-  // {current, databases} from /api/kraken/dbs, loaded when the modal opens.
-  const [krakenDbInfo, setKrakenDbInfo] = useState({ current: "", databases: [] });
+  // The Kraken2 databases on offer (see KrakenDatabases.jsx), read when the
+  // modal opens, and the one this run will use.
+  const krakenDbs = useKrakenDatabases(KRAKEN_DB_ENDPOINTS);
+  const krakenDbChosen = krakenModal.db || krakenDbs.current;
   // {current, databases} from /api/kraken/blast-dbs — the BLAST databases the
   // Kraken ID Parse tool has saved. Only a full identification run uses one.
   const [krakenBlastDbInfo, setKrakenBlastDbInfo] = useState({ current: "", databases: [] });
@@ -7028,10 +7039,7 @@ export default function App() {
         running: false, jobId: null, status: "idle", log: [],
       };
     });
-    fetch(`${API_BASE}/api/kraken/dbs`)
-      .then((r) => (r.ok ? r.json() : { current: "", databases: [] }))
-      .then((info) => setKrakenDbInfo({ current: info.current || "", databases: info.databases || [] }))
-      .catch(() => setKrakenDbInfo({ current: "", databases: [] }));
+    krakenDbs.reload();
     fetch(`${API_BASE}/api/kraken/blast-dbs`)
       .then((r) => (r.ok ? r.json() : { current: "", databases: [] }))
       .then((info) => setKrakenBlastDbInfo({ current: info.current || "", databases: info.databases || [] }))
@@ -7049,7 +7057,7 @@ export default function App() {
   }
 
   async function runKrakenForSample() {
-    const { project, sample, mode, taxon, db, blastDb, running } = krakenModal;
+    const { project, sample, mode, taxon, blastDb, running } = krakenModal;
     if (running || !project || !sample) return;
     if ((mode === "full" || mode === "parse_only") && !taxon.trim()) return;
     setKrakenModal((m) => ({ ...m, running: true, status: "running", log: [] }));
@@ -7061,7 +7069,7 @@ export default function App() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             sample, mode, taxon: taxon.trim() || null,
-            kraken_db: (db || "").trim() || null,
+            kraken_db: krakenDbChosen || null,
             // Only a full run BLASTs; the other modes ignore this server-side.
             blast_db: mode === "full" ? ((blastDb || "").trim() || null) : null,
           }),
@@ -10844,32 +10852,22 @@ export default function App() {
                 </label>
               </div>
 
-              {/* Kraken2 database — owned by the Kraken ID Parse tool's Settings;
-                  shown here so the user sees what a run will use and can switch
-                  among the DBs saved there for just this run. */}
+              {/* Kraken2 database — what this run will use, switched for just
+                  this run, and added to from here (the same list the Kraken ID
+                  Parse app shows). */}
               <div style={{ marginBottom: 8 }}>
                 <label className="label">Kraken2 database</label>
-                {krakenDbInfo.databases.length ? (
-                  <select
-                    value={krakenModal.db || krakenDbInfo.current}
-                    disabled={krakenModal.running}
-                    onChange={(e) => setKrakenModal((m) => ({ ...m, db: e.target.value }))}
-                  >
-                    {krakenDbInfo.databases.map((p) => (
-                      <option key={p} value={p}>{p}{p === krakenDbInfo.current ? "  (current)" : ""}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="muted" style={{ fontSize: 12, color: "var(--danger)" }}>
-                    No Kraken2 database configured. Open the Kraken ID Parse app's Settings and add one —
-                    vSNP runs Kraken with the database configured there.
-                  </div>
-                )}
+                <KrakenDbPicker
+                  store={krakenDbs}
+                  value={krakenDbChosen}
+                  onChange={(path) => setKrakenModal((m) => ({ ...m, db: path }))}
+                  disabled={krakenModal.running}
+                  browse={(start, pick) => openPathBrowser(start, pick, "Select a Kraken2 database folder")}
+                />
               </div>
 
               {/* BLAST database — only a full identification run reaches the
-                  BLAST step, so it is shown only for that mode. Same
-                  arrangement as the Kraken2 picker above: the list is the one
+                  BLAST step, so it is shown only for that mode. The list is the one
                   the Kraken ID Parse tool's Settings manages. */}
               {krakenModal.mode === "full" ? (
                 <div style={{ marginBottom: 8 }}>
@@ -10944,7 +10942,7 @@ export default function App() {
                 {krakenModal.status === "failed" ? <span className="muted" style={{ marginRight: "auto", color: "var(--danger)" }}>Run failed — see log above.</span> : null}
                 <button
                   onClick={runKrakenForSample}
-                  disabled={krakenModal.running || ((krakenModal.mode === "full" || krakenModal.mode === "parse_only") && !krakenModal.taxon.trim())}
+                  disabled={krakenModal.running || krakenDbs.find(krakenDbChosen)?.status !== "ok" || ((krakenModal.mode === "full" || krakenModal.mode === "parse_only") && !krakenModal.taxon.trim())}
                 >
                   {krakenModal.running ? (<>Running… <Elapsed /></>) : krakenModal.status === "succeeded" || krakenModal.status === "failed" ? "Run again" : "▶ Run"}
                 </button>

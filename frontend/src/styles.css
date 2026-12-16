@@ -2245,6 +2245,10 @@ th.qc-sorted .qc-sort-arrow { opacity: 1; }
 }
 /* The vcf_database sample list's heading: always on the page, no toggle. */
 .s2-list-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
   font-weight: 600;
   font-size: 0.95em;
   margin: 2px 0 6px;
@@ -2325,6 +2329,7 @@ th.qc-sorted .qc-sort-arrow { opacity: 1; }
   font-size: 0.8em;
 }
 .s2-expand svg { width: 13px; height: 13px; }
+.s2-refresh { flex-shrink: 0; padding: 3px 9px; font-size: 13px; }
 .s2-list-fact {
   margin-top: 4px;
   font-family: "Source Sans 3", sans-serif;

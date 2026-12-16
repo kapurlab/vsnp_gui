@@ -996,6 +996,7 @@ export default function App() {
   const posthocBatchSupportRef = useRef(null);
   // Supersede sequence for loadStep2Outputs (same pattern as qcLoadSeq).
   const step2OutSeqRef = useRef(0);
+  const step2CountSeqRef = useRef(0);   // the same, for loadStep2VcfCount
   // "<project>\n<run id>" of the newest loadStep2Outputs started, or of a
   // selection whose load is already owned by another call (a project switch's
   // run reset). The [step2SelectedRun] effect skips that selection.
@@ -1267,6 +1268,10 @@ export default function App() {
   // is when the oldest of the pending requests started, so the counter runs
   // from the click and does not restart as each request lands.
   const [step2ListLoad, setStep2ListLoad] = useState(null);
+  // The last Refresh of the sample list: {project, since} while the folder is
+  // being read, then {project, at, added, gone} with the file names that came
+  // and went since the list was last read.
+  const [step2Reread, setStep2Reread] = useState(null);
   // Step 2 build-list exclusions (separate from Step 1 QC exclusions): a map
   // of {sampleName: true} for samples checked "Exclude" in the Build VCF set
   // list, plus a sample->display-label map for showing reference metadata.
@@ -2310,8 +2315,39 @@ export default function App() {
   // when it is open, and under its button when it is not, so a failure is
   // never hidden behind a closed list (or a listing that never arrived).
   const step2LoadFailedKeys = Object.keys(step2LoadFailed);
+  const step2RereadHere = step2Reread && step2Reread.project === selectedProject ? step2Reread : null;
+  const step2RereadBusy = Boolean(step2RereadHere && step2RereadHere.since);
+  // What a Refresh found, said even when it found nothing: one more file among
+  // thousands does not show in the total, and no change looks like no answer.
+  const step2RereadLine = (() => {
+    if (!step2RereadHere || step2RereadBusy) return null;
+    const { at, added, gone } = step2RereadHere;
+    const names = (files) => files.slice(0, 3).join(", ")
+      + (files.length > 3 ? ` and ${(files.length - 3).toLocaleString()} more` : "");
+    return (
+      <div className="s2-list-fact" role="status" data-testid="step2-reread">
+        Folder read again at {at}:{" "}
+        {!added.length && !gone.length ? "no VCF added or removed since the last read." : null}
+        {added.length ? <><strong>{added.length.toLocaleString()} new</strong> ({names(added)}){gone.length ? "; " : "."}</> : null}
+        {gone.length ? <><strong>{gone.length.toLocaleString()} no longer there</strong> ({names(gone)}).</> : null}
+      </div>
+    );
+  })();
+  const step2RefreshButton = (
+    <button
+      type="button"
+      className="ghost action s2-refresh"
+      onClick={refreshStep2List}
+      disabled={!selectedProject || step2RereadBusy}
+      aria-busy={step2RereadBusy ? "true" : undefined}
+      title={`Read the ${vcfsFolderName || "vcf_database"} folder again: picks up VCFs copied in, or deleted, outside this page`}
+    >
+      {step2RereadBusy ? (<>Refreshing… <Elapsed since={step2RereadHere.since} /></>) : "Refresh"}
+    </button>
+  );
   const step2ListStatusLines = (
     <>
+      {step2RereadLine}
       {step2LoadPending.length > 0 ? (
         <div className="s2-list-fact">
           Still reading {joinWords(step2LoadPending.map((k) => STEP2_LOAD_LABELS[k] || k))}…{" "}
@@ -4842,11 +4878,25 @@ export default function App() {
     }
     setStep2OutputsFor(proj);
     loadStep2Groupings({ stale: superseded });
-    const countRes = await fetch(`${API_BASE}/api/projects/${proj}/step2/vcf_count`);
+    await loadStep2VcfCount(proj, superseded);
     if (superseded()) return;
+    if (groups.length) {
+      loadPosthocStatuses(groups, { stale: superseded });
+    } else {
+      setPosthocStatus({});
+    }
+  }
+
+  // The folder's totals (step2/vcf_count), and the only writer of them. Read
+  // with the Step 2 outputs, and by the sample list's Refresh on its own.
+  async function loadStep2VcfCount(proj, stale) {
+    const mySeq = ++step2CountSeqRef.current;
+    const old = () => step2CountSeqRef.current !== mySeq || stale();
+    const countRes = await fetch(`${API_BASE}/api/projects/${proj}/step2/vcf_count`);
+    if (old()) return;
     if (countRes.ok) {
       const countData = await countRes.json();
-      if (superseded()) return;
+      if (old()) return;
       setStep2VcfCount(countData.count || 0);
       setStep2EditedCount(countData.edited_count || 0);
       setStep2ComparisonCount(
@@ -4862,13 +4912,53 @@ export default function App() {
       setStep2ExcludedCount(0);
       setStep2Composition([]);
       setStep2DupDbs(0);
-    setStep2DupProject(0);
+      setStep2DupProject(0);
     }
-    if (groups.length) {
-      loadPosthocStatuses(groups, { stale: superseded });
-    } else {
-      setPosthocStatus({});
-    }
+  }
+
+  // Refresh beside the sample list. The folder is the user's as much as the
+  // app's: a VCF copied in on the command line showed only after a reload of
+  // the whole page, because nothing here knew to look again. Reads the listing
+  // and everything drawn from it (marks, groups, totals, the Step 1 pane's
+  // count), and says what changed.
+  async function refreshStep2List() {
+    const proj = selectedProject;
+    if (!proj || step2RereadBusy) return;
+    const here = () => selectedProjectRef.current === proj;
+    const before = vcfSourceSamples.map((s) => s.filename);
+    setStep2Reread({ project: proj, since: Date.now() });
+    // The Step 1 pane lists the samples missing from the folder. A read of
+    // every sample, so it is not waited for.
+    loadStep1Status();
+    const [listed] = await Promise.allSettled([
+      loadVcfSourceSamples(),
+      loadStep2VcfCount(proj, () => !here()),
+      loadVcfsFolder(proj),
+    ]);
+    const rows = listed.status === "fulfilled" ? listed.value : null;
+    setStep2Reread((cur) => {
+      if (!cur || cur.project !== proj) return cur;
+      // A listing that failed is reported by the list itself, with Try again.
+      if (!rows) return null;
+      const was = new Set(before);
+      const now = new Set(rows.map((s) => s.filename));
+      return {
+        project: proj,
+        at: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+        added: [...now].filter((f) => !was.has(f)),
+        gone: before.filter((f) => !now.has(f)),
+      };
+    });
+    if (!rows || !here()) return;
+    // The header and the project's card carry the folder's counts too. Set here,
+    // by the backend's own rule (_count_vcf_database), rather than by listing
+    // every project again, which takes minutes cold.
+    const files = rows.map((s) => s.filename);
+    const counts = {
+      step2_vcfs: files.filter((f) => f.endsWith(".vcf")).length,
+      vcfs_count: files.filter((f) => /_zc\.vcf(\.gz)?$/.test(f)).length,
+    };
+    setProjects((ps) => ps.map((p) => (p.name === proj ? { ...p, ...counts } : p)));
   }
 
   // Which references the comparison set was actually called against, and what
@@ -4985,8 +5075,9 @@ export default function App() {
     }
   }
 
+  // The rows it read, or null when the listing failed or the user moved on.
   async function loadVcfSourceSamples() {
-    if (!selectedProject) return;
+    if (!selectedProject) return null;
     const proj = selectedProject;
     // Held from here until the requests after the listing have gone out, so
     // the wait is one wait: without it, the counter went back to 0s when the
@@ -4994,10 +5085,10 @@ export default function App() {
     step2LoadBegin(proj, "list");
     try {
       const samples = await step2ListFetch(proj, "samples", `${API_BASE}/api/projects/${proj}/step2/vcf_database/samples`);
-      if (selectedProjectRef.current !== proj) return;   // the user has moved on
+      if (selectedProjectRef.current !== proj) return null;   // the user has moved on
       if (samples) {
         setVcfSourceSamples(samples);
-        // step2VcfCount has ONE writer (loadStep2Outputs, from step2/vcf_count).
+        // step2VcfCount has ONE writer (loadStep2VcfCount, from step2/vcf_count).
         // Setting it here as well made the headline flip between two populations
         // depending on which request answered last.
       }
@@ -5010,6 +5101,7 @@ export default function App() {
       loadStep2PanelAccessions();
       loadProjectNameAliases();
       loadStep2Panels();
+      return samples;
     } finally {
       step2LoadEnd(proj, "list");
     }
@@ -11884,19 +11976,29 @@ export default function App() {
                   </button>
                 ) : null}
                 {importStatus ? <div className="note">{importStatus}</div> : null}
-                {(vcfSourceSamples.length > 0 || step2LoadPending.includes("samples") || step2LoadFailed.samples) && (
+                {(vcfSourceSamples.length > 0 || step2LoadPending.includes("samples") || step2LoadFailed.samples
+                  || (step2Load && step2Load.done.samples)) && (
                   <div style={{marginTop:"6px"}} ref={step2ListRef}>
                     {vcfSourceSamples.length === 0 ? (
                       // The first look at a big set: nothing to browse until
-                      // the listing lands, so say that it is coming.
-                      step2LoadPending.includes("samples") ? (
+                      // the listing lands, so say that it is coming. (A Refresh of
+                      // an empty folder says so on its own button.)
+                      step2LoadPending.includes("samples") && !step2RereadBusy ? (
                         <div className="muted" style={{fontSize:"0.85em"}}>
                           Reading the samples in {vcfsFolderName || "vcf_database"}…{" "}
                           <Elapsed since={step2Load ? step2Load.since : undefined} />
                         </div>
-                      ) : null
+                      ) : step2LoadFailed.samples ? null : (
+                        // An empty folder is when someone copies VCFs in by
+                        // hand, so it is named, with the way to look again.
+                        <div className="s2-list-title">
+                          <span>No VCF files in {vcfsFolderName || "vcf_database"} yet</span>
+                          {step2RefreshButton}
+                        </div>
+                      )
                     ) : (
                     <div className="s2-list-title">
+                      <span>
                       {(() => {
                         // Files, the unit the folder holds and Run stages: one
                         // row per file. The first number is everything in the
@@ -11924,10 +12026,11 @@ export default function App() {
                           </>
                         );
                       })()}
+                      </span>
+                      {step2RefreshButton}
                     </div>
                     )}
-                    {!(vcfSourceOpen && vcfSourceSamples.length > 0)
-                      && (vcfSourceSamples.length > 0 || step2LoadFailed.samples) ? (
+                    {vcfSourceSamples.length === 0 && (step2LoadFailed.samples || step2RereadLine) ? (
                       <div className="s2-list-status">{step2ListStatusLines}</div>
                     ) : null}
                     {vcfSourceOpen && vcfSourceSamples.length > 0 && (() => {
@@ -12187,6 +12290,7 @@ export default function App() {
                         {step2ListExpandedShown ? (
                           <div className="s2-list-titlebar">
                             <strong>{fmt(listedTotal)} samples in {dbName}</strong>
+                            {step2RefreshButton}
                             <span className="muted">Esc or Collapse returns to the page</span>
                           </div>
                         ) : null}

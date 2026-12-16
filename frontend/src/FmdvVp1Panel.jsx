@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import FmdvVp1Tree from "./FmdvVp1Tree.jsx";
+import Elapsed from "./Elapsed.jsx";
 
 // The VP1 tab of Step 2 in FMDV mode: what every sample is, by VP1, and the
 // VP1 tree. This is the first cut of Step 2 because serotype, topotype and
@@ -24,6 +25,7 @@ import FmdvVp1Tree from "./FmdvVp1Tree.jsx";
 export default function FmdvVp1Panel({ apiBase, project, fmdvInfo, disabled, onInfo, onTreeDone, onLogJob, step1Done = 0, treeBuilding = false }) {
   const [jobId, setJobId] = useState("");
   const [msg, setMsg] = useState("");
+  const [starting, setStarting] = useState("");  // the project whose request is on its way
   const pollRef = useRef(null);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -65,22 +67,29 @@ export default function FmdvVp1Panel({ apiBase, project, fmdvInfo, disabled, onI
   }, [jobId]);
 
   async function retype() {
+    if (starting === project) return;
     setMsg("");
+    setStarting(project);
     try {
       const res = await fetch(`${apiBase}/api/projects/${encodeURIComponent(project)}/fmdv/vp1_type`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }),
       });
       const body = await res.json().catch(() => ({}));
+      if (projectRef.current !== project) return;  // another project is on screen now
       if (!res.ok) { setMsg(body.detail || `HTTP ${res.status}`); return; }
       setJobId(body.job_id);
-    } catch (e) { setMsg(`VP1 typing: ${e.message || e}`); }
+    } catch (e) {
+      if (projectRef.current === project) setMsg(`VP1 typing: ${e.message || e}`);
+    } finally {
+      setStarting((cur) => (cur === project ? "" : cur));
+    }
   }
 
   const chosen = fmdvInfo?.chosen || {};
   const typing = fmdvInfo?.vp1_typing || {};
   const samples = Array.from(new Set([...Object.keys(chosen), ...Object.keys(typing)])).sort();
   const typed = samples.filter((s) => typing[s]?.status === "typed").length;
-  const running = !!jobId;
+  const running = !!jobId || (Boolean(project) && starting === project);
 
   const pct = (v) => (typeof v === "number" ? `${v.toFixed(1)}%` : "-");
   const nearest = (t) => {
@@ -153,7 +162,7 @@ export default function FmdvVp1Panel({ apiBase, project, fmdvInfo, disabled, onI
             title={fmdvInfo?.vp1_typing_ready === false
               ? "BLAST+ (blastn) is missing from the environment vSNP3 runs in, so nothing can be compared. On your own computer: bin/bdtools install vsnp_gui; on a shared install: bin/bdtools update-packages vsnp_gui."
               : "Compare every sample against the published sequences again. Worth doing after the reference library is updated; it takes a few seconds and changes nothing else."}>
-            {running ? "Working…" : "Identify again"}
+            {running ? (<>Working… <Elapsed /></>) : "Identify again"}
           </button>
           {msg ? <span className="muted" style={{ fontSize: "0.85em" }}>{msg}</span> : null}
         </div>

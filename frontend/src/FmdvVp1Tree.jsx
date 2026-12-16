@@ -36,7 +36,12 @@ export default function FmdvVp1Tree({ apiBase, project, fmdvInfo, disabled, onDo
   const [jobId, setJobId] = useState("");
   const [status, setStatus] = useState("");
   const [msg, setMsg] = useState("");
+  // The project whose tree was asked for and not yet answered, so the button
+  // says so from the click rather than once the server has started the job.
+  const [starting, setStarting] = useState("");
   const pollRef = useRef(null);
+  const projectRef = useRef(project);
+  projectRef.current = project;
 
   // Serotypes present among the samples Step 1 placed, plus the sequences
   // imported without reads (their serotype is the one entered at import),
@@ -89,13 +94,16 @@ export default function FmdvVp1Tree({ apiBase, project, fmdvInfo, disabled, onDo
   }, [jobId]);
 
   async function start() {
+    if (starting === project) return;
     setMsg("");
+    setStarting(project);
     try {
       const res = await fetch(`${apiBase}/api/projects/${encodeURIComponent(project)}/fmdv/vp1_tree`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ serotype, mode, bootstraps: Math.max(0, Math.min(1000, Math.round(Number(bootstraps) || 0))) }),
       });
       const body = await res.json().catch(() => ({}));
+      if (projectRef.current !== project) return;  // another project is on screen now
       if (!res.ok) { setMsg(body.detail || `HTTP ${res.status}`); return; }
       setJobId(body.job_id);
       // Live Logs follows this build. It shows whichever job was last
@@ -113,11 +121,16 @@ export default function FmdvVp1Tree({ apiBase, project, fmdvInfo, disabled, onDo
       // build is.
       const how = body.model ? ` (${body.model}, ${body.bootstraps} bootstrap${body.bootstraps === 1 ? "" : "s"}, ${body.threads} threads)` : "";
       setMsg(`Aligning VP1 of ${body.samples} sample${body.samples === 1 ? "" : "s"} with their GenBank neighbours, then building the tree with ${body.tree_tool}${how}. Minutes when the samples sit in one lineage; longer when they are spread across a serotype, because the tree then carries hundreds of GenBank records, and several times longer for the thorough run.`);
-    } catch (e) { setMsg(`VP1 tree: ${e.message || e}`); }
+    } catch (e) {
+      if (projectRef.current === project) setMsg(`VP1 tree: ${e.message || e}`);
+    } finally {
+      setStarting((cur) => (cur === project ? "" : cur));
+    }
   }
 
   const tools = fmdvInfo?.vp1_tree || {};
-  const mine = status === "running" || status === "queued";
+  const asked = Boolean(project) && starting === project;
+  const mine = asked || status === "running" || status === "queued";
   const running = mine || building;
   const noSamples = serotypes.length === 0;
   const why = !tools.ready
@@ -143,11 +156,11 @@ export default function FmdvVp1Tree({ apiBase, project, fmdvInfo, disabled, onDo
         style={{ width: "4.5em" }} onChange={(e) => setBootstraps(e.target.value)}
         title="Bootstrap replicates. The support value on each branch is the share of replicates that contain it; 0 builds the best tree alone, with no support values." />
       <span className="muted" style={{ fontSize: "0.85em" }}>bootstraps</span>
-      <button onClick={start} disabled={disabled || running || noSamples || !tools.ready || !serotype}
+      <button onClick={start} className={running ? "is-running" : ""} disabled={disabled || running || noSamples || !tools.ready || !serotype}
         title={why || `Build a tree of the ${serotype} samples with the published strains closest to them (${TREE_MODES[mode].label.toLowerCase()}, ${bootstraps} bootstraps). Minutes when the samples sit in one lineage; longer when they are spread across the serotype.`}>
-        {running ? (<>Building… {mine ? <Elapsed /> : null}</>) : "Build VP1 tree"}
+        {running ? (<><span className="pulse-dot" />Building… {mine ? <Elapsed /> : null}</>) : "Build VP1 tree"}
       </button>
-      {running ? <FmdvTreeProgress apiBase={apiBase} project={project} /> : null}
+      {running && !asked ? <FmdvTreeProgress apiBase={apiBase} project={project} /> : null}
       {msg ? <span className="muted" style={{ fontSize: "0.85em", flexBasis: "100%" }}>{msg}</span> : null}
     </div>
   );

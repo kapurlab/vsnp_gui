@@ -135,6 +135,40 @@ function BusyButton({ onClick, busyLabel, children, disabled, onError, ...rest }
   );
 }
 
+/**
+ * Starts that have been clicked and not yet answered by the server, by project.
+ *
+ * Starting a Step 1 batch or a Grab is a request that reads every sample folder
+ * before it answers: 4 to 6 seconds on shared storage. The job's own status can
+ * only say "running" after that, so for those seconds the button looked
+ * untouched and people clicked it again and again. `at(project)` is the time of
+ * the click (0 when nothing is waiting), which the button shows from the click.
+ *
+ * Kept by project: switching to another project while one is starting must
+ * neither show that start in the other project nor swallow a click there.
+ * `begin` answers false when that project's start is already on its way, read
+ * from a ref so a second click in the same tick is caught too.
+ */
+function useStartClicks() {
+  const ref = useRef({});
+  const [clicks, setClicks] = useState({});
+  return {
+    at: (project) => clicks[project] || 0,
+    begin: (project) => {
+      if (ref.current[project]) return false;
+      ref.current = { ...ref.current, [project]: Date.now() };
+      setClicks(ref.current);
+      return true;
+    },
+    end: (project) => {
+      const next = { ...ref.current };
+      delete next[project];
+      ref.current = next;
+      setClicks(next);
+    },
+  };
+}
+
 // Middle-elide long filesystem paths for optgroup labels / location rows.
 function shortenPath(p) {
   if (!p) return p;
@@ -1014,6 +1048,12 @@ export default function App() {
   // — a Step 1 batch outlives a browser reload by hours.
   const [step1JobStartedAt, setStep1JobStartedAt] = useState("");
   const [step1StatusError, setStep1StatusError] = useState("");
+  // From the click on Run (or Grab) until the server has started it.
+  const step1Start = useStartClicks();
+  const grabStart = useStartClicks();
+  const step1StartAt = step1Start.at(selectedProject);
+  const step1Busy = step1JobStatus === "running" || step1StartAt > 0;
+  const grabBusy = grabJobStatus === "running" || grabStart.at(selectedProject) > 0;
   // True while a stop request is in flight, to disable the Stop button and
   // show feedback (the batch can take a few seconds to tear down).
   const [step1Stopping, setStep1Stopping] = useState(false);
@@ -1048,10 +1088,12 @@ export default function App() {
   const igvContainerRef = useRef(null);
   const igvPopoutRef = useRef(null);
   const uploadInputRef = useRef(null);
-  // Synchronous re-entry guard for Step 1 dispatch. step1JobStatus only flips
-  // to "running" after the request resolves, so a same-tick double-click would
-  // otherwise fire two dispatches; this ref blocks the second instantly.
-  const step1DispatchingRef = useRef(false);
+  // The last Run the server accepted from this page. A new object each time, so
+  // a status answer asked for before it (which still says "not running" and
+  // would turn the Run button back on) can be told apart and dropped. It also
+  // keeps that run's count going from the click: the server's start time is
+  // seconds later, and the number would step backwards when it arrived.
+  const step1AcceptedRef = useRef({ jobId: "", clickedAt: "" });
   const excludeSaveTimerRef = useRef(null);
   // Exclusion auto-save status, shown as a small chip in the Step 1 Results
   // actions (replaces the old Force-save button). phase: idle|saving|saved|error.
@@ -6122,9 +6164,15 @@ export default function App() {
   async function step1Setup() {
     if (!selectedProject || !settingsReady) return;
     if (grabJobStatus === "running" || grabJobStatus === "queued") return;
+    const proj = selectedProject;
+    if (!grabStart.begin(proj)) return;
+    // Beside the button, or as a notice when another project is on screen by now.
+    const refused = (why) => (selectedProjectRef.current === proj
+      ? setStep1SetupMsg(why)
+      : askOnPage({ notice: true, message: `Grab did not start for ${proj}: ${why}` }));
     setStep1SetupMsg("Staging FASTQs into Step 1 — follow it in Live Logs below.");
     try {
-      const res = await fetch(`${API_BASE}/api/projects/${selectedProject}/step1/setup`, {
+      const res = await fetch(`${API_BASE}/api/projects/${proj}/step1/setup`, {
         method: "POST",
       });
       if (!res.ok) {
@@ -6133,16 +6181,20 @@ export default function App() {
           const msg = await res.json();
           if (msg?.detail) detail = msg.detail;
         } catch (_) { /* non-JSON error body */ }
-        setStep1SetupMsg(detail);
+        refused(detail);
         return;
       }
       const data = await res.json();
+      // Moved to another project meanwhile: coming back re-attaches to this Grab.
+      if (selectedProjectRef.current !== proj) return;
       // Point the shared Live Logs pane at the Grab job so the user can watch
       // the per-sample trim progress. loadStep1Status / loadQC already fire off
       // the jobStatus transitions this drives.
       attachGrabJob(data.job_id);
     } catch (err) {
-      setStep1SetupMsg(err?.message || "Grab failed");
+      refused(err?.message || "Grab failed");
+    } finally {
+      grabStart.end(proj);
     }
   }
 
@@ -6185,9 +6237,25 @@ export default function App() {
       setStep1StatusError("Enter a trim size of at least 1 MB, or untick the trim box.");
       return;
     }
-    if (step1DispatchingRef.current) return;  // block a same-tick double-click
-    step1DispatchingRef.current = true;
-    const refValue = effectiveRef === "__auto__" ? null : effectiveRef;
+    const proj = selectedProject;
+    // From here the button reads "Starting…" and counts; a second click, even
+    // in the same tick, stops on this line.
+    const clickedAt = new Date().toISOString();
+    if (!step1Start.begin(proj)) return;
+    try {
+      await step1Dispatch(proj, effectiveRef === "__auto__" ? null : effectiveRef, mb, clickedAt);
+    } finally {
+      step1Start.end(proj);
+    }
+    // Started or refused, the samples' own state is the answer: a request the
+    // proxy cut off may have started the batch all the same, and a refusal
+    // because it is already running has to show it running.
+    if (selectedProjectRef.current === proj) await loadStep1Status();
+  }
+
+  async function step1Dispatch(proj, refValue, mb, clickedAt) {
+    const here = () => selectedProjectRef.current === proj;
+    const failed = (why) => askOnPage({ notice: true, message: `Step 1 run failed${here() ? "" : ` for ${proj}`}: ${why}` });
     setStep1StatusError("");
     setStep2SetupMsg("Step 1 rerun started: its VCFs are added to the comparison set as each sample finishes.");
     setStep2BuiltAt("");
@@ -6200,14 +6268,13 @@ export default function App() {
     setStep2OutputsError("");
     let res;
     try {
-      res = await fetch(`${API_BASE}/api/projects/${selectedProject}/step1/run`, {
+      res = await fetch(`${API_BASE}/api/projects/${proj}/step1/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reference: fmdvOn ? null : refValue, fmdv_scope: fmdvOn ? fmdvScope : undefined, debug: debugMode, assemble_unmap: assembleUnmap, nanopore: nanoporeMode, force_rerun: forceRerun, trim: trimFastq, trim_mb: trimFastq ? mb : null })
       });
     } catch (e) {
-      step1DispatchingRef.current = false;
-      askOnPage({ notice: true, message: `Step 1 run failed: ${e.message || "network error"}` });
+      failed(e.message || "network error");
       return;
     }
     let data = {};
@@ -6216,10 +6283,17 @@ export default function App() {
       // Backend raises HTTPException with a `detail` for things like provenance
       // dispatch failures (and the 409 when a run is already active). Surface
       // that instead of silently swallowing.
-      step1DispatchingRef.current = false;
-      askOnPage({ notice: true, message: `Step 1 run failed: ${data.detail || `HTTP ${res.status}`}` });
+      failed(data.detail || `HTTP ${res.status}`);
       return;
     }
+    // Moved to another project meanwhile: this pane is no longer this run's.
+    // Coming back reads the run from the server.
+    if (!here()) return;
+    // The server has the batch, so say so now rather than after the re-read of
+    // every sample that follows.
+    step1AcceptedRef.current = { jobId: data.job_id, clickedAt };
+    setStep1JobStatus("running");
+    setStep1JobStartedAt(clickedAt);
     setJobId(data.job_id);
     setStep1JobId(data.job_id);
     // phase "trim" means this job only trims; the batch starts when it ends and
@@ -6268,10 +6342,6 @@ export default function App() {
     if (data.provenance_warning) {
       askOnPage({ notice: true, message: `Step 1 dispatched.\n\n⚠ ${data.provenance_warning}\nThe analysis itself is unaffected.` });
     }
-    // Clear the re-entry guard now that the job is recorded; step1JobStatus is
-    // about to read "running" (loadStep1Status), which keeps the button disabled.
-    step1DispatchingRef.current = false;
-    await loadStep1Status();
   }
 
   async function stopStep1() {
@@ -6896,7 +6966,8 @@ export default function App() {
     // Project guard: a slow answer for the project the user has since left
     // must not land in the pane of the one they are looking at.
     const proj = selectedProject;
-    const stale = () => selectedProjectRef.current !== proj;
+    const accepted = step1AcceptedRef.current;
+    const stale = () => selectedProjectRef.current !== proj || step1AcceptedRef.current !== accepted;
     setStep1StatusError("");
     try {
       const res = await fetch(`${API_BASE}/api/projects/${proj}/step1/status`);
@@ -6912,7 +6983,7 @@ export default function App() {
       setStep1Status(data.samples || []);
       setStep1StatusFor(proj);
       setStep1JobStatus(data.job_status || "");
-      setStep1JobStartedAt(data.job_started_at || "");
+      setStep1JobStartedAt(data.job_id && data.job_id === accepted.jobId ? accepted.clickedAt : (data.job_started_at || ""));
       // The trim finished and the batch it queued has claimed the run: point the
       // log pane and the Stop button at the batch instead of the spent trim job.
       if (step1TrimJobId && data.job_id && data.job_id !== step1TrimJobId) {
@@ -8492,14 +8563,15 @@ export default function App() {
                       <button
                         type="button"
                         onClick={step1Setup}
-                        disabled={!selectedProject || !settingsReady || grabJobStatus === "running" || step1JobStatus === "running" || shownDownloadGroups.length === 0}
-                        title={grabJobStatus === "running" ? "A Grab is in progress — watch it in Live Logs below"
-                          : step1JobStatus === "running" ? "Step 1 batch is in progress — wait for it to finish before grabbing"
+                        disabled={!selectedProject || !settingsReady || grabBusy || step1Busy || shownDownloadGroups.length === 0}
+                        className={grabBusy ? "is-running" : ""}
+                        title={grabBusy ? "A Grab is in progress — watch it in Live Logs below"
+                          : step1Busy ? "Step 1 batch is in progress — wait for it to finish before grabbing"
                           : shownDownloadGroups.length === 0 ? "Nothing waiting: every downloaded sample is already in Step 1"
                           : "Stage these into Step 1 as samples, ready to Run"}
                         style={{fontSize:"12px", padding:"3px 10px"}}
                       >
-                        {grabJobStatus === "running" ? (<>Grabbing… <Elapsed /></>) : "Grab into Step 1"}
+                        {grabBusy ? (<><span className="pulse-dot" />Grabbing… <Elapsed /></>) : "Grab into Step 1"}
                       </button>
                       {inputs.files.some((f) => f.name === "sra_crosswalk.tsv") ? (
                         <button
@@ -9620,7 +9692,7 @@ export default function App() {
                 <input
                   type="checkbox"
                   checked={fmdvOn}
-                  disabled={!selectedProject || step1JobStatus === "running"}
+                  disabled={!selectedProject || step1Busy}
                   onChange={(e) => setFmdvMode(e.target.checked, e.target.checked ? fmdvScope : undefined)}
                 />
                 FMDV mode, foot-and-mouth disease virus only: choose the lineage reference per sample
@@ -9629,7 +9701,7 @@ export default function App() {
                 <FmdvScopePicker
                   lineages={fmdvLineages}
                   scope={fmdvScope}
-                  disabled={step1JobStatus === "running"}
+                  disabled={step1Busy}
                   onChange={(s) => { setFmdvScope(s); setFmdvMode(true, s); }}
                 />
               ) : null}
@@ -9703,24 +9775,26 @@ export default function App() {
               <div className="step1-actions">
                 <button
                   onClick={step1Setup}
-                  disabled={!selectedProject || !settingsReady || grabJobStatus === "running" || step1JobStatus === "running"}
+                  className={grabBusy ? "is-running" : ""}
+                  disabled={!selectedProject || !settingsReady || grabBusy || step1Busy}
                   title={
-                    grabJobStatus === "running"
+                    grabBusy
                       ? "A Grab is in progress — watch it in Live Logs below"
-                      : step1JobStatus === "running"
+                      : step1Busy
                         ? "Step 1 batch is in progress — wait for it to finish before grabbing"
                         : "Stage the ready-to-run FASTQs from download/ into Step 1 as samples (they appear below as Not Started, ready to Run)."
                   }
                 >
-                  {grabJobStatus === "running" ? (<>Grabbing… <Elapsed /></>) : "Grab ready-to-run samples"}
+                  {grabBusy ? (<><span className="pulse-dot" />Grabbing… <Elapsed /></>) : "Grab ready-to-run samples"}
                 </button>
                 <button
                   onClick={step1Run}
-                  disabled={!selectedProject || !settingsReady || (!reference && !projectReference && !fmdvOn) || step1JobStatus === "running" || grabJobStatus === "running"}
+                  className={step1Busy ? "is-running" : ""}
+                  disabled={!selectedProject || !settingsReady || (!reference && !projectReference && !fmdvOn) || step1Busy || grabBusy}
                   title={
-                    step1JobStatus === "running"
+                    step1Busy
                       ? "Step 1 batch is in progress — wait for it to finish"
-                      : grabJobStatus === "running"
+                      : grabBusy
                         ? "A Grab is still staging FASTQs into Step 1 — wait for it to finish"
                         : !settingsReady
                           ? "Settings are not complete: the vSNP3 path and the projects folder must be set"
@@ -9729,7 +9803,13 @@ export default function App() {
                             : ""
                   }
                 >
-                  {step1JobStatus === "running" ? (<>Running… <Elapsed since={step1JobStartedAt} /></>) : "Run"}
+                  {step1Busy ? (
+                    <>
+                      <span className="pulse-dot" />
+                      {step1JobStatus === "running" ? "Running… " : "Starting… "}
+                      <Elapsed since={step1JobStatus === "running" ? step1JobStartedAt : step1StartAt} />
+                    </>
+                  ) : "Run"}
                 </button>
                 {step1JobStatus === "running" ? (
                   <button
@@ -9742,6 +9822,11 @@ export default function App() {
                   </button>
                 ) : null}
               </div>
+              {step1StartAt && step1JobStatus !== "running" ? (
+                <div className="note" role="status" style={{ marginTop: "0.4em" }} data-testid="step1-starting">
+                  Run received. Checking the samples, then starting them. There is no need to click again.
+                </div>
+              ) : null}
               {selectedProject && settingsReady && !reference && !projectReference && !fmdvOn ? (
                 <div className="note" style={{ marginTop: "0.4em" }} data-testid="step1-needs-reference">
                   Run turns on once a reference is chosen under <b>Reference</b> above. The
@@ -11110,7 +11195,7 @@ export default function App() {
                 apiBase={API_BASE}
                 project={selectedProject}
                 fmdvInfo={fmdvInfo}
-                disabled={step1JobStatus === "running"}
+                disabled={step1Busy}
                 onInfo={setFmdvInfo}
                 onTreeDone={() => refreshStep2Results()}
                 onLogJob={(id) => setJobId(id)}

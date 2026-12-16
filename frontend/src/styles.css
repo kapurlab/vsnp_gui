@@ -1975,7 +1975,7 @@ html[data-theme="dark"] .badge.sequence, html[data-theme="dark"] .qc-badge-na { 
 html[data-theme="dark"] .qc-badge-review { background:#352818;color:#efca8d; }
 html[data-theme="dark"] .qc-row.qc-review td { background:#2d271b; }
 html[data-theme="dark"] .qc-row.qc-fail td { background:#302020; }
-html[data-theme="dark"] .qc-criteria summary,html[data-theme="dark"] .qc-criteria code { background:#1b2730; }
+html[data-theme="dark"] .qc-criteria summary,html[data-theme="dark"] .qc-criteria code { background:#1b2730;color:var(--text);border-color:var(--border); }
 html[data-theme="dark"] .qc-criteria summary:hover { background:#263640; }
 html[data-theme="dark"] .ref-editor-card,html[data-theme="dark"] .step2-options-panel { background:var(--panel-2);border-color:var(--border); }
 html[data-theme="dark"] .ref-editor-filename { color:var(--muted); }

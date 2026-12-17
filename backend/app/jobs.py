@@ -105,6 +105,7 @@ class JobManager:
         category: Optional[str] = None,
         max_concurrent: Optional[int] = None,
         on_start: Optional[StartCallback] = None,
+        log_path: Optional[Path] = None,
     ) -> str:
         """Start a job. If finalize_callback is provided it will be invoked
         after the subprocess exits, inside a try/except — its failure
@@ -116,9 +117,12 @@ class JobManager:
 
         category + max_concurrent gate how many jobs of that category run at
         once; excess dispatches wait in status "queued" and start when a slot
-        frees. on_start(job_id, pid) fires the moment the subprocess spawns."""
+        frees. on_start(job_id, pid) fires the moment the subprocess spawns.
+
+        log_path puts the log where the caller wants it found (a Step 2 log goes
+        in its comparison folder). Without one it is <jobs_dir>/<job id>.log."""
         job_id = uuid.uuid4().hex
-        log_path = self.jobs_dir / f"{job_id}.log"
+        log_path = log_path or self.jobs_dir / f"{job_id}.log"
         created_at = datetime.now(timezone.utc)
         semaphore = self._get_semaphore(category, max_concurrent)
         job = {

@@ -287,7 +287,7 @@ function QcSortTh({ sortKey, children, sort, onSort, title }) {
 // Everything here comes from `reason`, which the backend derives from the folder
 // itself, so it is as accurate for a run made at the command line as for one the
 // GUI launched.
-function Step2EmptyPane({ reason, runId, runTitle, jumpTitle, busy, onResume, onJumpTo }) {
+function Step2EmptyPane({ reason, failed, runId, runTitle, jumpTitle, busy, onResume, onJumpTo }) {
   const when = runTitle || (runId && runId !== "legacy" ? runId.replace(/_/g, " ") : "");
   const jump = reason && reason.newest_with_results;
   const jumpButton = jump ? (
@@ -322,15 +322,19 @@ function Step2EmptyPane({ reason, runId, runTitle, jumpTitle, busy, onResume, on
       <div className="note warning">
         <div>
           <strong>
-            {reason.state === "staged"
+            {failed
+              ? "This comparison has no results."
+              : reason.state === "staged"
               ? "This comparison was prepared but never ran."
               : "This comparison was interrupted before it produced results."}
           </strong>{" "}
           {when ? `Started ${when}. ` : ""}
-          It holds {n} VCFs staged and ready, and no results. Step 2 copies the
-          VCFs it will compare into the comparison folder first and then runs
-          vsnp3 over those copies; here the copying finished and the run did not
-          happen, so there is nothing to show and nothing has been lost.
+          {failed
+            ? `Its ${n} VCFs are still in the folder, so it can be run again from here once the cause is fixed.`
+            : `It holds ${n} VCFs staged and ready, and no results. Step 2 copies the `
+              + "VCFs it will compare into the comparison folder first and then runs "
+              + "vsnp3 over those copies; here the copying finished and the run did not "
+              + "happen, so there is nothing to show and nothing has been lost."}
         </div>
         <div style={{ display: "flex", gap: "8px", marginTop: "8px", flexWrap: "wrap" }}>
           {reason.can_resume ? (
@@ -1135,6 +1139,7 @@ export default function App() {
   const [step2Runs, setStep2Runs] = useState([]);
   const [step2SelectedRun, setStep2SelectedRun] = useState(null);
   const [step2Outputs, setStep2Outputs] = useState([]);
+  const [step2Failure, setStep2Failure] = useState(""); // why the comparison on screen failed
   const [step2OutputsFor, setStep2OutputsFor] = useState(""); // the project step2Outputs/Groups were loaded for
   const [step2Groups, setStep2Groups] = useState([]);
   const [step2OutputsError, setStep2OutputsError] = useState("");
@@ -3580,6 +3585,7 @@ export default function App() {
     setStep1StatusFor("");
     setQuarantine([]);
     setStep2Outputs([]);
+    setStep2Failure("");
     setStep2Groups([]);
     setStep2Groupings({});
     setPosthocStatus({});
@@ -4057,7 +4063,8 @@ export default function App() {
           if (job.status === "cancelled") {
             setStep2SetupMsg("Step 2 stopped — all background processes shut down.");
           } else if (job.status === "failed") {
-            setStep2SetupMsg("Step 2 failed — check the run log.");
+            setStep2SetupMsg("Step 2 failed. The error is near the end of the log: "
+              + (job.log_path || "run_step2.log in the comparison folder"));
           } else {
             setStep2SetupMsg("Step 2 complete.");
           }
@@ -4706,6 +4713,11 @@ export default function App() {
   function step2RunStateSuffix(r) {
     const n = r.staged_vcfs || 0;
     const vcfs = n ? n.toLocaleString() : "";
+    // Said first: a run that failed after vsnp3 wrote its zip of the starting
+    // VCFs holds a file, so its state reads "results".
+    if (r.status === "failed" && r.state !== "running") {
+      return ` · failed${r.group_count > 0 ? ` (${r.group_count} groups written)` : ""}`;
+    }
     // A middle dot, not another em dash: the em dash already separates the
     // stamp from the label someone gave the run, and "14-55-36 — AZ-dairy —
     // 3 groups" makes the reader work out which half is the name.
@@ -4870,8 +4882,10 @@ export default function App() {
       setStep2Outputs(data);
       setStep2Groups([]);
       setStep2EmptyReason(null);
+      setStep2Failure("");
     } else {
       setStep2EmptyReason(data.empty_reason || null);
+      setStep2Failure(data.failure || "");
       setStep2Outputs(data.top || []);
       groups = data.groups || [];
       setStep2Groups(groups);
@@ -6356,6 +6370,7 @@ export default function App() {
     setStep2DupDbs(0);
     setStep2DupProject(0);
     setStep2Outputs([]);
+    setStep2Failure("");
     setStep2Groups([]);
     setStep2OutputsError("");
     let res;
@@ -6697,6 +6712,7 @@ export default function App() {
       setStep2RefAudit(null);
       setVcfSourceFilter("");
         setStep2Outputs([]);
+        setStep2Failure("");
       setStep2Groups([]);
       setStep2OutputsError("");
       await loadAll();
@@ -6916,6 +6932,7 @@ export default function App() {
       return;
     }
     setStep2Outputs([]);
+    setStep2Failure("");
     setStep2Groups([]);
     setStep2OutputsError("");
     setStep2EmptyReason(null);
@@ -13285,6 +13302,12 @@ export default function App() {
                 : sortedStep2Groups;
               return (
                 <>
+                  {step2Failure ? (
+                    <div className="note warning">
+                      <strong>This comparison failed.</strong> {step2Failure}{/[.!?]$/.test(step2Failure) ? " " : ". "}
+                      The full log is <code>run_step2.log</code> in the comparison folder.
+                    </div>
+                  ) : null}
                   {/* Group search sits ABOVE .results-list on purpose. That div is
                       the scroll container (max-height + overflow:auto), so a search
                       box inside it scrolled out of view the moment you started
@@ -13495,9 +13518,10 @@ export default function App() {
                   ))}
                 </div>
               ) : null}
-              {!step2Outputs.length && !step2Groups.length ? (
+              {!step2Outputs.some((item) => item.type !== "log") && !step2Groups.length ? (
                 <Step2EmptyPane
                   reason={step2EmptyReason}
+                  failed={!!step2Failure}
                   runId={step2SelectedRun}
                   runTitle={(() => {
                     const row = step2Runs.find((r) => r.run_id === step2SelectedRun);

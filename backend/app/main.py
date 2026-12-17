@@ -1576,6 +1576,32 @@ _STEP2_VSNP3_RUNNING_MARKER = "step2_is_running__individual_folders_may_be_compl
 # means the GUI, not the command line, prepared this folder.
 _STEP2_GUI_CMD_FILE = "vsnp_gui_step2_run_cmd.txt"
 
+# The run's log, in the comparison folder beside its results, named as Step 1
+# names a sample's (run_step1.log). It used to be <projects_root>/.jobs/<random
+# id>.log: when a 10,000-sample run failed, the one file holding the error was
+# in a hidden folder under a name nobody had been given.
+STEP2_LOG_NAME = "run_step2.log"
+
+
+def _step2_log_path(run_dir: Path) -> Optional[Path]:
+    """Where this run's log goes, or None for the job runner's own folder.
+
+    An earlier attempt's log (the folder is being run again) is kept, renamed
+    with the time it ended, so running again never erases why it failed before.
+    None when the folder cannot be written: a job whose log cannot be opened
+    would never start, where vsnp3 itself says what is wrong.
+    """
+    log = run_dir / STEP2_LOG_NAME
+    try:
+        if log.exists():
+            ended = _dt.fromtimestamp(log.stat().st_mtime).strftime("%Y-%m-%d_%H-%M-%S")
+            log.rename(run_dir / f"run_step2_{ended}.log")
+        log.touch()
+    except OSError as exc:
+        logger.warning("Step 2 log cannot be written in %s: %s", run_dir, exc)
+        return None
+    return log
+
 # Top-level files that are themselves a result, so a run holding one is never
 # reported empty. Mirrors what step2_outputs puts in `top`.
 _STEP2_TOP_OUTPUT_SUFFIXES = (".html", ".zip")
@@ -1868,7 +1894,8 @@ def _step2_read_run_metadata(run_dir: Path) -> Dict[str, Any]:
     500 without a word, so one bad folder out of 282 left no dropdown, no
     comparisons, and no error anywhere in the UI.
     """
-    out: Dict[str, Any] = {"started_at": None, "status": "unknown", "reference": ""}
+    out: Dict[str, Any] = {"started_at": None, "status": "unknown", "reference": "",
+                           "failure": ""}
     meta_path = run_dir / "run_metadata.json"
     try:
         if not meta_path.exists():
@@ -1885,6 +1912,9 @@ def _step2_read_run_metadata(run_dir: Path) -> Dict[str, Any]:
     out["started_at"] = started if isinstance(started, str) else None
     status = meta.get("status")
     out["status"] = status if isinstance(status, str) and status else "running"
+    failure = meta.get("failure")
+    if isinstance(failure, dict) and isinstance(failure.get("reason"), str):
+        out["failure"] = failure["reason"]
     dispatch = meta.get("dispatch_state")
     if isinstance(dispatch, dict):
         ref = dispatch.get("reference")
@@ -9653,6 +9683,7 @@ def step2_run(project: str, payload: Step2Request):
         category="step2",
         max_concurrent=_step2_max_concurrent(),
         on_start=on_start_cb,
+        log_path=_step2_log_path(run_dir),
     )
     # Record the active job and the current run so the frontend can auto-select
     # it (and so the per-project guard survives a page reload / backend restart).
@@ -13029,11 +13060,26 @@ def step2_outputs(project: str, run_id: Optional[str] = Query(None)):
             "newest_with_results": newest_with_results,
         }
 
+    # Added after the block above on purpose: a log is not a result, and a run
+    # that left nothing else must still be reported as having none.
+    run_log = output_dir / STEP2_LOG_NAME
+    if run_log.is_file():
+        top.append({
+            "label": run_log.name,
+            "path": str(run_log),
+            "type": "log",
+            "download_name": f"{_safe_name(project)}__{run_log.name}",
+        })
+
     return {
         "top": top,
         "groups": groups,
         "run_id": resolved_run_id,
         "empty_reason": empty_reason,
+        # Why this comparison failed, "" when it did not. Separate from
+        # empty_reason because a failed run can still hold files: vsnp3 writes
+        # its zip of the starting VCFs before the stages that usually fail.
+        "failure": _step2_read_run_metadata(output_dir)["failure"],
     }
 
 

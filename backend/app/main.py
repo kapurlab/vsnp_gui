@@ -9617,9 +9617,11 @@ def step2_run(project: str, payload: Step2Request):
         # was allowed to proceed provenance-less) — the lock release above
         # must still happen either way.
         if prov_step2_run_id is not None:
+            job = job_manager.get_job(job_id)
             provenance_writer.finalize_step2(
                 project_dir, prov_step2_run_id, exit_code, started_at, finished_at,
                 step2_run_dir=run_dir,
+                log_path=Path(job["log_path"]) if job else None,
             )
 
     def on_start_cb(job_id, pid):

@@ -439,6 +439,30 @@ def main() -> int:
                     "searched locations recorded for diagnosis")
         print("  OK  dispatch succeeded without a resolvable reference folder")
 
+        # A failed run says why, and how many VCFs it was given.
+        print("\n[step2 failure recorded]")
+        step2_run_id4, _pipe4 = pw.dispatch_step2(
+            cfg, project_dir, "mtbc0_v1.1",
+            cli_command="vsnp3_step2.py -wd . -t mtbc0_v1.1", cli_flags=[],
+            user="vxk1", ood_session_id=None, is_shared=False,
+            resolved_vcf_db_folders=[],
+            staged_vcf_names={f"DB{i}_zc.vcf" for i in range(9000)},
+        )
+        job_log = project_dir / "job.log"
+        job_log.write_text("Traceback (most recent call last):\n"
+                           '  File "x.py", line 1, in <module>\n'
+                           "MemoryError: Unable to allocate 14.3 GiB\n"
+                           "parsed 9000/9000 VCF files\n")
+        now = datetime.now(tz=timezone.utc)
+        pw.finalize_step2(project_dir, step2_run_id4, exit_code=1,
+                          started_at=now, finished_at=now, log_path=job_log)
+        rec4 = json.loads((step2_dir / "run_metadata.json").read_text())
+        assert_eq(rec4["input_counts"]["vcfs_staged"], 9000, "staged VCF count recorded")
+        assert_true("14.3 GiB" in rec4["failure"]["reason"], "failure reason recorded")
+        assert_true("VSNP3_MAX_CPUS" in rec4["cli"]["env_vars"], "CPU cap captured")
+        assert_eq(vp.load(step2_dir / "run_metadata.json").status.value, "failed",
+                  "the reader still loads the record")
+
         print("\nAll writer smoke tests passed.")
         return 0
 

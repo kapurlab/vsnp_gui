@@ -1140,6 +1140,10 @@ _ENV_ALLOWLIST = (
     "PATH", "LD_LIBRARY_PATH", "CONDA_DEFAULT_ENV", "CONDA_PREFIX",
     "PYTHONPATH", "PYTHONWARNINGS", "VSNP3_BOOTSTRAP", "TMPDIR",
     "OMP_NUM_THREADS",
+    # What the session was given. Without these a failed 10,000-sample Step 2
+    # could not be told from one that was simply short of memory.
+    "VSNP3_MAX_CPUS", "BDTOOLS_SESSION_CORES", "BDTOOLS_SESSION_MEM_GB",
+    "SLURM_JOB_ID", "SLURM_CPUS_PER_TASK", "SLURM_MEM_PER_NODE",
 )
 
 
@@ -1639,6 +1643,12 @@ def dispatch_step2(
         started_at=started_at,
         dispatch_state=dispatch_state,
     )
+    # `inputs` lists only VCFs Step 1 made in this project. A run over ~10,000
+    # database VCFs listed two, and the record read as a two-sample run.
+    step2_record["input_counts"] = {
+        "vcfs_staged": len(staged_vcf_names) if staged_vcf_names is not None else None,
+        "listed_in_inputs": len(inputs),
+    }
     _atomic_json_write(step2_dir / "run_metadata.json", step2_record)
 
     return step2_run_id, pipeline_run_id
@@ -1860,11 +1870,15 @@ def finalize_step2(
     started_at: datetime,
     finished_at: datetime,
     step2_run_dir: Path | None = None,
+    log_path: Path | None = None,
 ) -> None:
     """Rewrite step2 run_metadata.json with terminal status; update pipeline_run.
 
     If ``step2_run_dir`` is supplied (timestamped layout), reads/writes
     run_metadata.json from there instead of project_dir/step2/.
+
+    ``log_path`` is the job log. When the run failed, the error in it is copied
+    into the record's ``failure`` block (see describe_failure).
     """
     step2_dir = step2_run_dir if step2_run_dir is not None else project_dir / "step2"
     metadata_path = step2_dir / "run_metadata.json"
@@ -1882,6 +1896,8 @@ def finalize_step2(
     rec["duration_seconds"] = (finished_at - started_at).total_seconds()
     rec["status"] = "ok" if exit_code == 0 else "failed"
     rec["exit_code"] = exit_code
+    if exit_code != 0:
+        rec["failure"] = describe_failure(exit_code, log_path)
     rec["outputs"] = _scan_step2_outputs(step2_dir)
     rec["qc"] = _scan_step2_qc(step2_dir)
     _atomic_json_write(metadata_path, rec)
@@ -1895,6 +1911,77 @@ def finalize_step2(
             status=rec["status"],
             tree_outputs=[o["path"] for o in rec["outputs"] if o["path"].endswith(".tre")],
         )
+
+
+# How much of the end of a job log is read for the error, and how many lines of
+# it are kept in the record.
+_FAILURE_READ_BYTES = 256 * 1024
+_FAILURE_KEEP_LINES = 60
+
+
+def describe_failure(exit_code: int, log_path: Path | None) -> dict[str, Any]:
+    """Why a run failed, from its exit code and the end of its log.
+
+    Returns {reason, log_path, log_excerpt}. Never raises: a log that cannot be
+    read leaves the exit code to speak for itself.
+
+    The record used to hold ``exit_code: 1`` and nothing else, while the error
+    sat in a job log in another folder under a name nobody is shown.
+
+    The excerpt is the last traceback when there is one, wherever it falls, not
+    the last lines of the file: anything that still prints while the process
+    shuts down lands after it.
+    """
+    lines: list[str] = []
+    if log_path is not None:
+        try:
+            with open(log_path, "rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, fh.tell() - _FAILURE_READ_BYTES))
+                lines = fh.read().decode("utf-8", errors="replace").splitlines()
+        except OSError:
+            lines = []
+    # The job runner's own closing lines say nothing about the failure.
+    while lines and (not lines[-1].strip()
+                     or lines[-1].startswith(("# finished_at_utc:", "# duration:"))):
+        lines.pop()
+
+    excerpt, error = lines[-_FAILURE_KEEP_LINES:], ""
+    starts = [i for i, ln in enumerate(lines)
+              if ln.startswith("Traceback (most recent call last)")]
+    if starts:
+        start = starts[-1]
+        # Frames are indented; the first line that is not is the error itself.
+        end = next((i for i in range(start + 1, len(lines))
+                    if lines[i].strip() and not lines[i][0].isspace()), None)
+        if end is not None:
+            error = lines[end].strip()
+            excerpt = lines[start:end + 1][-_FAILURE_KEEP_LINES:]
+    if not error:
+        flagged = [ln.strip() for ln in lines if ln.lstrip().startswith(("###", "❌"))]
+        error = (flagged or [ln.strip() for ln in lines if ln.strip()] or [""])[-1]
+
+    if exit_code in (-9, 137):
+        reason = ("The system killed the run (signal 9). The usual cause is running out "
+                  "of the memory the session was given.")
+    elif exit_code in (-15, 143):
+        reason = "The run was told to stop (signal 15): stopped by a person, or the session ended."
+    elif "BrokenProcessPool" in error:
+        reason = ("A worker process was killed while the VCFs were being read. The usual "
+                  "cause is running out of the memory the session was given.")
+    elif re.search(r"MemoryError|Unable to allocate|Cannot allocate memory", error):
+        reason = f"The run ran out of memory: {error}"
+    elif re.search(r"No space left on device|Disk quota exceeded", error):
+        reason = f"The disk is full or over quota: {error}"
+    elif error:
+        reason = error
+    else:
+        reason = f"The run ended with exit code {exit_code} and its log holds no message."
+    return {
+        "reason": reason,
+        "log_path": str(log_path) if log_path is not None else None,
+        "log_excerpt": excerpt,
+    }
 
 
 def _scan_step2_outputs(step2_dir: Path) -> list[dict[str, Any]]:
@@ -1973,4 +2060,5 @@ __all__ = [
     "finalize_step1_batch",
     "dispatch_step2",
     "finalize_step2",
+    "describe_failure",
 ]

@@ -106,6 +106,7 @@ class JobManager:
         max_concurrent: Optional[int] = None,
         on_start: Optional[StartCallback] = None,
         log_path: Optional[Path] = None,
+        info: Optional[Dict] = None,
     ) -> str:
         """Start a job. If finalize_callback is provided it will be invoked
         after the subprocess exits, inside a try/except — its failure
@@ -120,7 +121,11 @@ class JobManager:
         frees. on_start(job_id, pid) fires the moment the subprocess spawns.
 
         log_path puts the log where the caller wants it found (a Step 2 log goes
-        in its comparison folder). Without one it is <jobs_dir>/<job id>.log."""
+        in its comparison folder). Without one it is <jobs_dir>/<job id>.log.
+
+        info is kept with the job and comes back from get_job / list_jobs: what
+        the caller needs to recognise the run later (a Kraken run's sample and
+        settings, so a reloaded page can show it again)."""
         job_id = uuid.uuid4().hex
         log_path = log_path or self.jobs_dir / f"{job_id}.log"
         created_at = datetime.now(timezone.utc)
@@ -141,6 +146,7 @@ class JobManager:
             "started_at": None if semaphore is not None else created_at.isoformat(),
             "finished_at": None,
             "duration_seconds": None,
+            "info": dict(info or {}),
             # Internal-only fields (leading underscore) — stripped from get_job.
             "_finalize_callback": finalize_callback,
             "_on_start": on_start,

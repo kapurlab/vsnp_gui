@@ -604,13 +604,15 @@ label {
   width: 100%;
 }
 
-.step1-actions button.danger {
+.step1-actions button.danger,
+.modal-actions button.danger {
   background: #c84d4d;
   border-color: #c84d4d;
   color: #fff;
 }
 
-.step1-actions button.danger:hover:not(:disabled) {
+.step1-actions button.danger:hover:not(:disabled),
+.modal-actions button.danger:hover:not(:disabled) {
   background: #b23f3f;
   border-color: #b23f3f;
 }
@@ -2697,3 +2699,33 @@ button.vp1-tab.active span { color: var(--accent-text); opacity: 0.88; }
   white-space: pre-wrap; overflow-wrap: anywhere;
   background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
 }
+
+/* ---- Kraken runs out of sight, one chip each (KrakenRunStack.jsx) ---- */
+.kraken-stack {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  /* Over an expanded pane (45), under the modals (.modal-backdrop is 50). */
+  z-index: 46;
+  max-width: min(460px, calc(100vw - 36px));
+}
+.kraken-stack, .kraken-stack-runs {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+/* Many runs scroll inside the stack instead of climbing over the page. */
+.kraken-stack-runs { max-width: 100%; max-height: 38vh; overflow-y: auto; }
+.kraken-chip {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
+  flex: none;
+  max-width: 100%;
+  background: var(--panel);
+  white-space: nowrap;
+}
+.kraken-chip .pulse-dot { flex: none; align-self: center; }
+.kraken-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.kraken-chip.is-failed { border-color: var(--danger); color: var(--danger); }

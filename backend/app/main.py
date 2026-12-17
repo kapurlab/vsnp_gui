@@ -12365,9 +12365,12 @@ def kraken_sample_krona(project: str, sample: str):
     sample_dir = _resolve_kraken_sample_dir(kraken_dir, sample) if kraken_dir.is_dir() else None
     if not sample_dir:
         raise HTTPException(status_code=404, detail="No Kraken run for this sample")
-    krona = next(
-        (p for p in sorted(sample_dir.rglob("*_krona.html")) if p.is_file()),
-        None,
+    # The newest: a sample run again (after a stop, or with another database)
+    # keeps the earlier run's chart beside it.
+    krona = max(
+        (p for p in sample_dir.rglob("*_krona.html") if p.is_file()),
+        key=lambda p: p.stat().st_mtime,
+        default=None,
     )
     if krona is None:
         raise HTTPException(status_code=404, detail="No Krona graph found for this sample")
@@ -12913,6 +12916,47 @@ class KrakenRunRequest(BaseModel):
     blast_db: Optional[str] = None
 
 
+@app.get("/api/kraken/runs/active")
+def kraken_runs_active():
+    """Every Kraken run still going, oldest first, in any project.
+
+    The page shows one chip per run. It knows the runs it started; a reloaded
+    page knows none, and without this a run in progress could be neither seen
+    nor stopped until it ended."""
+    runs = [
+        {**(job.get("info") or {}), "job_id": job["id"], "started_at": job.get("started_at")}
+        for job in job_manager.list_jobs()
+        if job.get("name") == "kraken" and job.get("status") == "running"
+    ]
+    return {"runs": sorted(runs, key=lambda r: r["started_at"] or "")}
+
+
+def _drop_stopped_kraken_dir(run_dir: Path, job_id: str, pgid: Optional[int]) -> None:
+    """Remove the output folder of a Kraken run that was stopped before it had
+    a result. Only for a folder that run created.
+
+    A folder under kraken/ is how the GUI knows a sample has Kraken results, so
+    a stopped run's folder would put a Krona button on the sample with no chart
+    behind it. Once the chart exists the run has a result, and everything stays.
+    """
+    if any(run_dir.rglob("*_krona.html")):
+        return
+    # Out of sight first, in one step: the page lists kraken/ again as soon as
+    # it sees the run has ended, and dot folders are not listed.
+    aside = run_dir.with_name(f".stopped-{job_id}")
+    try:
+        run_dir.rename(aside)
+    except OSError:
+        logger.warning("stopped Kraken run: could not set %s aside", run_dir, exc_info=True)
+        return
+    # A child that is slow to go may still be writing in there.
+    for _ in range(50):
+        if not pgid or not _pgid_alive(int(pgid)):
+            break
+        time.sleep(0.2)
+    shutil.rmtree(aside, ignore_errors=True)
+
+
 @app.post("/api/projects/{project}/kraken/run")
 def kraken_run(project: str, payload: KrakenRunRequest):
     cfg = load_config()
@@ -13000,6 +13044,7 @@ def kraken_run(project: str, payload: KrakenRunRequest):
                 status_code=409,
                 detail=f"A Kraken run is already in progress for {sample}.",
             )
+    made_run_dir = not run_dir.exists()
     run_dir.mkdir(parents=True, exist_ok=True)
 
     rt = _resolve_kraken_runtime()
@@ -13075,7 +13120,13 @@ def kraken_run(project: str, payload: KrakenRunRequest):
 
     def _on_kraken_done(jid, exit_code, started, finished,
                         _run_dir=run_dir, _dl=download_dir,
-                        _prefix=output_prefix, _kraken_only=kraken_only):
+                        _prefix=output_prefix, _kraken_only=kraken_only,
+                        _made_run_dir=made_run_dir):
+        job = job_manager.get_job(jid) or {}
+        if job.get("status") == "cancelled":
+            if _made_run_dir:
+                _drop_stopped_kraken_dir(_run_dir, jid, job.get("pid"))
+            return
         if exit_code != 0 or _kraken_only or not _prefix:
             return
         imported = _import_parsed_reads(_run_dir, _dl)
@@ -13091,6 +13142,11 @@ def kraken_run(project: str, payload: KrakenRunRequest):
         cwd=run_dir,
         env=build_env(cfg),
         finalize_callback=_on_kraken_done,
+        # The form as it was sent, for kraken_runs_active.
+        info={
+            "project": project, "sample": sample, "mode": mode, "taxon": taxon,
+            "kraken_db": kraken_db, "blast_db": (payload.blast_db or "").strip(),
+        },
     )
     job_id_file.write_text(job_id, encoding="utf-8")
     return {"job_id": job_id, "run_dir": str(run_dir), "sample": kraken_sample, "mode": mode if mode in ("kraken_only", "parse_only", "full") else "full", "label": label}

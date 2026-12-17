@@ -21,6 +21,7 @@ import VirtualRows from "./VirtualRows.jsx";
 import RefEntryList from "./RefEntryList.jsx";
 import TargetNamePicker, { useTargetNames } from "./TargetNames.jsx";
 import KrakenDbPicker, { useKrakenDatabases } from "./KrakenDatabases.jsx";
+import KrakenRunStack from "./KrakenRunStack.jsx";
 import FmdvScopePicker from "./FmdvScopePicker.jsx";
 import FmdvVp1Panel from "./FmdvVp1Panel.jsx";
 import FmdvVp1Results from "./FmdvVp1Results.jsx";
@@ -50,6 +51,19 @@ const KRAKEN_DB_ENDPOINTS = {
   add: `${API_BASE}/api/kraken/dbs/add`,
   remove: `${API_BASE}/api/kraken/dbs/remove`,
 };
+
+// The Run Kraken window for one sample before anything has been filled in. One
+// sample has at most one run at a time (the server refuses a second), so the
+// sample is the key. `stopping` is when Stop was confirmed, 0 otherwise.
+const NO_KRAKEN_RUN = {
+  project: "", sample: "", mode: "full", taxon: "", db: "", blastDb: "",
+  running: false, jobId: null, status: "idle", log: [], startedAt: 0, stopping: 0,
+};
+const krakenRunKey = (project, sample) => `${project}::${sample}`;
+function withoutKey(map, key) {
+  const { [key]: _gone, ...rest } = map;
+  return rest;
+}
 
 // Step 1 Results rows are rendered in chunks: mounting one <tr> per sample
 // (with its Files buttons) for an 8000-sample project locks the browser for
@@ -1074,10 +1088,18 @@ export default function App() {
   // Run Kraken ID Parse on a single sample, launched from Step 1. mode is
   // "full" (classify + parse reads + identify) or "kraken_only" (Kraken2 +
   // Krona graph only). Polls the live pipeline log via /api/jobs/{id}/logtext (see job_logtext in backend/app/main.py).
-  const [krakenModal, setKrakenModal] = useState({
-    open: false, project: "", sample: "", mode: "full", taxon: "", db: "", blastDb: "",
-    running: false, jobId: null, status: "idle", log: [],
-  });
+  //
+  // One entry per sample, keyed by krakenRunKey: the form being filled in, and
+  // every run still going whether or not its window is open (KrakenRunStack
+  // shows those). krakenOpenKey says which one the window shows, and
+  // krakenModal / setKrakenModal read and change that one.
+  const [krakenRuns, setKrakenRuns] = useState({});
+  const [krakenOpenKey, setKrakenOpenKey] = useState("");
+  const krakenModal = krakenRuns[krakenOpenKey] || NO_KRAKEN_RUN;
+  const patchKrakenRun = (key, change) => setKrakenRuns((runs) => (runs[key]
+    ? { ...runs, [key]: typeof change === "function" ? change(runs[key]) : { ...runs[key], ...change } }
+    : runs));
+  const setKrakenModal = (change) => patchKrakenRun(krakenOpenKey, change);
   // The Kraken2 databases on offer (see KrakenDatabases.jsx), read when the
   // modal opens, and the one this run will use.
   const krakenDbs = useKrakenDatabases(KRAKEN_DB_ENDPOINTS);
@@ -1109,7 +1131,13 @@ export default function App() {
   const qcRowsRef = useRef([]);
   const excludedRef = useRef({});
   const step1JobStatusRef = useRef("");
-  const krakenEsRef = useRef(null);
+  // The log poll of each Kraken run still going, by krakenRunKey, and what to do
+  // when one ends. Polls outlive the render that started them, so both the open
+  // window and the ending are read through refs rather than captured.
+  const krakenPollsRef = useRef({});
+  const krakenOpenKeyRef = useRef("");
+  const krakenEndedRef = useRef(() => {});
+  krakenOpenKeyRef.current = krakenOpenKey;
   const krakenLogRef = useRef(null);
   const [step1ResultsTab, setStep1ResultsTab] = useState("results");
   const [posthocFolders, setPosthocFolders] = useState([]);
@@ -1585,7 +1613,7 @@ export default function App() {
   useEffect(() => {
     const el = krakenLogRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [krakenModal.log]);
+  }, [krakenModal.log, krakenOpenKey]);
   useEffect(() => { excludedRef.current = excluded; }, [excluded]);
 
   const settingsReady = Boolean(
@@ -7354,18 +7382,17 @@ export default function App() {
   // "Clean reads…" button opens it on "parse_only", the read clean-up.
   function openKrakenModal(project, sample, mode = "full") {
     if (!project || !sample) return;
-    setKrakenModal((m) => {
-      // Re-attach to an in-flight run for the same sample instead of resetting,
-      // so reopening from the background chip shows live progress.
-      if (m.running && m.project === project && m.sample === sample) {
-        return { ...m, open: true };
-      }
-      if (krakenEsRef.current && !m.running) { krakenEsRef.current.close(); krakenEsRef.current = null; }
-      return {
-        open: true, project, sample, mode, taxon: "", db: "", blastDb: "",
-        running: false, jobId: null, status: "idle", log: [],
-      };
-    });
+    const key = krakenRunKey(project, sample);
+    // A run in progress for this sample is shown as it stands, not reset.
+    setKrakenRuns((runs) => (runs[key]?.running
+      ? runs
+      : { ...runs, [key]: { ...NO_KRAKEN_RUN, project, sample, mode } }));
+    showKrakenRun(key);
+  }
+
+  // Open the window on one entry of krakenRuns (also what a corner chip does).
+  function showKrakenRun(key) {
+    setKrakenOpenKey(key);
     krakenDbs.reload();
     fetch(`${API_BASE}/api/kraken/blast-dbs`)
       .then((r) => (r.ok ? r.json() : { current: "", databases: [] }))
@@ -7373,21 +7400,29 @@ export default function App() {
       .catch(() => setKrakenBlastDbInfo({ current: "", databases: [] }));
   }
 
-  // Closing while a run is in progress just hides the modal — the job keeps
-  // running in the background (server-side) and the EventSource keeps updating
-  // state, so reopening via the background chip resumes the live view.
+  // Closing while a run is in progress just hides the window — the job keeps
+  // running in the background (server-side), its poll keeps its entry current,
+  // and its chip opens it again. Anything else is put away.
   function closeKrakenModal() {
-    setKrakenModal((m) => {
-      if (!m.running && krakenEsRef.current) { krakenEsRef.current.close(); krakenEsRef.current = null; }
-      return { ...m, open: false };
-    });
+    const key = krakenOpenKey;
+    setKrakenRuns((runs) => (runs[key]?.running ? runs : withoutKey(runs, key)));
+    setKrakenOpenKey("");
   }
 
   async function runKrakenForSample() {
+    const key = krakenOpenKey;
     const { project, sample, mode, taxon, blastDb, running } = krakenModal;
     if (running || !project || !sample) return;
     if ((mode === "full" || mode === "parse_only") && !taxon.trim()) return;
-    setKrakenModal((m) => ({ ...m, running: true, status: "running", log: [] }));
+    patchKrakenRun(key, {
+      running: true, status: "running", log: [], jobId: null, stopping: 0,
+      startedAt: Date.now(),
+      // What this run uses, so its window still says so if the default changes.
+      db: krakenDbChosen,
+    });
+    const refused = (why) => patchKrakenRun(key, (run) => ({
+      ...run, running: false, status: "failed", log: [...run.log, `ERROR: ${why}`],
+    }));
     try {
       const res = await fetch(
         `${API_BASE}/api/projects/${encodeURIComponent(project)}/kraken/run`,
@@ -7404,60 +7439,55 @@ export default function App() {
       );
       if (!res.ok) {
         const detail = await res.json().catch(() => ({}));
-        setKrakenModal((m) => ({
-          ...m, running: false, status: "failed",
-          log: [...m.log, `ERROR: ${detail.detail || res.status}`],
-        }));
+        refused(detail.detail || res.status);
         return;
       }
       const { job_id } = await res.json();
-      setKrakenModal((m) => ({ ...m, jobId: job_id }));
-      streamKrakenLog(job_id);
+      patchKrakenRun(key, { jobId: job_id });
+      followKrakenRun(key, job_id);
     } catch (err) {
-      setKrakenModal((m) => ({
-        ...m, running: false, status: "failed",
-        log: [...m.log, `ERROR: ${err.message}`],
-      }));
+      refused(err.message);
     }
   }
 
-  function streamKrakenLog(jobId) {
+  // Stop the run in the window. The server ends its whole process group, so
+  // nothing it started is left behind; the poll then reports it as stopped.
+  async function stopKrakenRun() {
+    const key = krakenOpenKey;
+    const { sample, jobId } = krakenModal;
+    if (!jobId) return;
+    const ok = await askOnPage({
+      okLabel: "Stop this run", cancelLabel: "Keep running",
+      message: `Stop the Kraken run on ${sample}?\n\n` +
+        "Work it has not finished is lost, and running this sample again starts from the " +
+        "beginning. Other Kraken runs are not affected.",
+    });
+    if (!ok) return;
+    patchKrakenRun(key, { stopping: Date.now() });
+    let why = "";
+    try {
+      const res = await fetch(`${API_BASE}/api/jobs/${jobId}/stop`, { method: "POST" });
+      if (res.ok) return;
+      // 409: it ended by itself while the question was open. Its poll says how.
+      if (res.status !== 409) why = (await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`;
+    } catch (e) {
+      why = e.message || "network error";
+    }
+    patchKrakenRun(key, { stopping: 0 });
+    if (why) askOnPage({ notice: true, message: `Could not stop the Kraken run on ${sample}: ${why}` });
+  }
+
+  function followKrakenRun(key, jobId) {
     // Polled, not streamed — same OOD /rnode proxy hazard as the job watcher
-    // above (see job_logtext in backend/app/main.py). krakenEsRef keeps its
-    // contract: whoever holds it can still .close().
-    if (krakenEsRef.current) { krakenEsRef.current.close(); krakenEsRef.current = null; }
-    let timer = null, finished = false, errors = 0;
+    // above (see job_logtext in backend/app/main.py).
+    krakenPollsRef.current[key]?.close();
+    let timer = null, finished = false, errors = 0, lastLog = null;
     const handle = { close() { finished = true; if (timer) { clearTimeout(timer); timer = null; } } };
-    krakenEsRef.current = handle;
-    const stop = () => { handle.close(); if (krakenEsRef.current === handle) krakenEsRef.current = null; };
-    const applyTerminal = (status) => {
-      setKrakenModal((mm) => {
-        // Refresh the project's sample browser so the new Kraken outputs
-        // (incl. parsed-read fastqs) appear under the sample, and drop any
-        // stale cached file list for it.
-        if (mm.project) {
-          if (projExpanded[mm.project]) loadProjData(mm.project);
-          // A successful run produced a new Kraken dir → refresh the cached
-          // list so the Step 1 row's "Krona" button appears right away.
-          if (status === "succeeded") loadProjectKrakenDirs(mm.project);
-          // The backend auto-imports the parsed-read fastqs into the project's
-          // inputs (download/) on success; refresh the Inputs pane so they
-          // show up immediately, ready to re-run through vSNP.
-          if (status === "succeeded" && mm.project === selectedProject) {
-            loadInputs(selectedProject);
-          }
-          setSampleKrakenFiles((prev) => {
-            const next = { ...prev };
-            Object.keys(next).forEach((k) => { if (k.startsWith(`${mm.project}::`)) delete next[k]; });
-            return next;
-          });
-        }
-        return { ...mm, running: false, status: status };
-      });
-      // Refresh the sample's cross-tool Kraken files if its folder is open.
-      if (folderModal.open && folderModal.sample) {
-        openStep1FolderModal(folderModal.project, folderModal.sample);
-      }
+    krakenPollsRef.current[key] = handle;
+    const end = (status) => {
+      handle.close();
+      if (krakenPollsRef.current[key] === handle) delete krakenPollsRef.current[key];
+      krakenEndedRef.current(key, status);
     };
     const tick = () => {
       if (finished) return;
@@ -7466,28 +7496,87 @@ export default function App() {
         .then((d) => {
           if (finished) return;
           errors = 0;
-          if (typeof d.log === "string") {
+          // Only a log that grew is worth redrawing the page for: Kraken is
+          // silent for minutes at a time, and several runs may be polling.
+          if (typeof d.log === "string" && d.log !== lastLog) {
+            lastLog = d.log;
             const lines = d.log.split("\n");
             if (lines.length && lines[lines.length - 1] === "") lines.pop();
-            setKrakenModal((mm) => ({ ...mm, log: lines }));
+            patchKrakenRun(key, { log: lines });
           }
           if (d.status === "succeeded" || d.status === "failed" || d.status === "cancelled") {
-            stop();
-            applyTerminal(d.status);
+            end(d.status);
             return;
           }
-          timer = setTimeout(tick, 1500);
+          // A run nobody is looking at is asked about less often.
+          timer = setTimeout(tick, krakenOpenKeyRef.current === key ? 1500 : 4000);
         })
         .catch(() => {
           if (finished) return;
           errors += 1;
           if (errors < 40) { timer = setTimeout(tick, 2000); return; }
-          stop();
-          setKrakenModal((mm) => ({ ...mm, running: false, status: mm.status === "running" ? "failed" : mm.status }));
+          patchKrakenRun(key, (run) => ({
+            ...run, log: [...run.log, "ERROR: The server stopped answering about this run, so its progress is no longer followed here."],
+          }));
+          end("failed");
         });
     };
     tick();
   }
+
+  // A run ended. Assigned on every render, so what is refreshed is what is on
+  // screen now and not what was when Run was clicked.
+  krakenEndedRef.current = (key, status) => {
+    const run = krakenRuns[key];
+    const seen = krakenOpenKey === key;
+    // Nothing more to see from a run that ended well, or was stopped, out of
+    // sight. One that failed keeps its chip.
+    if (!seen && status !== "failed") setKrakenRuns((runs) => withoutKey(runs, key));
+    else patchKrakenRun(key, { running: false, stopping: 0, status });
+    if (!run) return;
+    const { project, sample } = run;
+    // Refresh the project's sample browser so the new Kraken outputs
+    // (incl. parsed-read fastqs) appear under the sample, and drop any
+    // stale cached file list for it.
+    if (projExpanded[project]) loadProjData(project);
+    // Which samples have Kraken results, for the Step 1 rows' "Krona" buttons: a
+    // run that worked adds one, and one stopped early takes its folder away.
+    if (status !== "failed") loadProjectKrakenDirs(project);
+    if (status === "succeeded") {
+      // The backend auto-imports the parsed-read fastqs into the project's
+      // inputs (download/) on success; refresh the Inputs pane so they
+      // show up immediately, ready to re-run through vSNP.
+      if (project === selectedProject) loadInputs(project);
+    }
+    setSampleKrakenFiles((prev) => Object.fromEntries(
+      Object.entries(prev).filter(([k]) => !k.startsWith(`${project}::`))));
+    // Refresh the sample's cross-tool Kraken files if its folder is open.
+    if (folderModal.open && folderModal.project === project && folderModal.sample === sample) {
+      openStep1FolderModal(project, sample);
+    }
+  };
+
+  // Runs already going when the page loads (a reload, or a second tab) get
+  // their chips back, so they can still be watched and stopped.
+  useEffect(() => {
+    fetch(`${API_BASE}/api/kraken/runs/active`)
+      .then((r) => (r.ok ? r.json() : { runs: [] }))
+      .then(({ runs: active }) => (active || []).forEach((r) => {
+        const key = krakenRunKey(r.project, r.sample);
+        if (krakenPollsRef.current[key]) return;
+        setKrakenRuns((runs) => ({
+          ...runs,
+          [key]: {
+            ...NO_KRAKEN_RUN, project: r.project, sample: r.sample, mode: r.mode,
+            taxon: r.taxon || "", db: r.kraken_db || "", blastDb: r.blast_db || "",
+            running: true, status: "running", jobId: r.job_id, startedAt: r.started_at,
+          },
+        }));
+        followKrakenRun(key, r.job_id);
+      }))
+      .catch(() => {});
+    return () => Object.values(krakenPollsRef.current).forEach((h) => h.close());
+  }, []);
 
   function downloadFolderFile(project, path) {
     if (!project || !path) return;
@@ -11289,19 +11378,9 @@ export default function App() {
           </div>
         ) : null}
 
-        {/* Floating chip to reopen a backgrounded Kraken run. */}
-        {krakenModal.running && !krakenModal.open ? (
-          <button
-            className="ghost action"
-            onClick={() => setKrakenModal((m) => ({ ...m, open: true }))}
-            title="A Kraken run is in progress — click to view its log"
-            style={{ position: "fixed", right: 18, bottom: 18, zIndex: 50, boxShadow: "0 6px 20px rgba(0,0,0,0.25)" }}
-          >
-            <span className="pulse-dot" /> 🧬 Kraken: {krakenModal.sample} — running… <Elapsed /> (view)
-          </button>
-        ) : null}
+        <KrakenRunStack runs={krakenRuns} openKey={krakenOpenKey} onOpen={showKrakenRun} />
 
-        {krakenModal.open ? (
+        {krakenRuns[krakenOpenKey] ? (
           <div className="modal-backdrop" onClick={closeKrakenModal}>
             <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
               <h3>Run Kraken ID Parse</h3>
@@ -11404,7 +11483,7 @@ export default function App() {
                 </div>
                 <div className="log" ref={krakenLogRef} style={{ maxHeight: "32vh", overflow: "auto", marginTop: 8 }}>
                   {krakenModal.log.length === 0 ? (
-                    <span className="log-placeholder">Starting… <Elapsed /></span>
+                    <span className="log-placeholder">Starting… <Elapsed since={krakenModal.startedAt} /></span>
                   ) : (
                     krakenModal.log.map((line, i) => (
                       <div key={i} className={line.startsWith("ERROR") ? "log-line error" : "log-line"}>{line}</div>
@@ -11434,12 +11513,19 @@ export default function App() {
               <div className="modal-actions" style={{ marginTop: 12 }}>
                 {krakenModal.status === "succeeded" ? <span className="muted" style={{ marginRight: "auto", color: "var(--success)" }}>✓ Finished</span> : null}
                 {krakenModal.status === "failed" ? <span className="muted" style={{ marginRight: "auto", color: "var(--danger)" }}>Run failed — see log above.</span> : null}
+                {krakenModal.status === "cancelled" ? <span className="muted" style={{ marginRight: "auto" }}>■ Stopped</span> : null}
                 <button
                   onClick={runKrakenForSample}
                   disabled={krakenModal.running || krakenDbs.find(krakenDbChosen)?.status !== "ok" || ((krakenModal.mode === "full" || krakenModal.mode === "parse_only") && !krakenModal.taxon.trim())}
                 >
-                  {krakenModal.running ? (<>Running… <Elapsed /></>) : krakenModal.status === "succeeded" || krakenModal.status === "failed" ? "Run again" : "▶ Run"}
+                  {krakenModal.running ? (<>Running… <Elapsed since={krakenModal.startedAt} /></>) : krakenModal.status === "idle" ? "▶ Run" : "Run again"}
                 </button>
+                {krakenModal.running ? (
+                  <button className="danger" onClick={stopKrakenRun} disabled={krakenModal.stopping || !krakenModal.jobId}
+                          title="End this Kraken run and everything it started">
+                    {krakenModal.stopping ? (<>Stopping… <Elapsed since={krakenModal.stopping} /></>) : "■ Stop"}
+                  </button>
+                ) : null}
                 <button className="ghost" onClick={closeKrakenModal}>
                   {krakenModal.running ? "Run in background" : "Close"}
                 </button>

@@ -1023,19 +1023,25 @@ def test_every_project_endpoint_on_a_revisit(root: Path):
     m._project_dir_for = lambda c, p: proj
     rows = m._qc_rows_blocking(s1)   # the Results scan this process has already done
     check(len(rows), n, "the Results scan has a row for every sample")
-    asked = 0
-    for tail, fn, kw in project_get_routes():
-        try:
-            fn(project="revisit", **kw)     # the first visit may build what it likes
-            si.invalidate(s1)               # the switch away outlived the shared listing
-            with Calls(under=proj) as again:
-                fn(project="revisit", **kw)
-        except m.HTTPException:
-            continue                        # nothing of that kind in this project
-        asked += 1
-        if again.n > 1.2 * n + 25:
-            check(again.n, f"at most {int(1.2 * n + 25)}", f"{tail}: calls on a return visit to {n} samples")
-    check(asked >= 20, True, f"{asked} endpoints were asked")
+    # Each mode has its own per-sample columns, and each is a chance to look for
+    # them one sample at a time. A mode this version does not have is an
+    # ordinary project to it.
+    for mode in ("", "fmdv", "mtbc", "brucella"):
+        (proj / "project.json").write_text(json.dumps({"name": "revisit", "reference": "REF", "mode": mode}))
+        asked = 0
+        for tail, fn, kw in project_get_routes():
+            try:
+                fn(project="revisit", **kw)     # the first visit may build what it likes
+                si.invalidate(s1)               # the switch away outlived the shared listing
+                with Calls(under=proj) as again:
+                    fn(project="revisit", **kw)
+            except m.HTTPException:
+                continue                        # nothing of that kind in this project
+            asked += 1
+            if again.n > 1.2 * n + 25:
+                check(again.n, f"at most {int(1.2 * n + 25)}",
+                      f"{mode or 'ordinary'} project, {tail}: calls on a return visit to {n} samples")
+        check(asked >= 20, True, f"{mode or 'ordinary'} project: {asked} endpoints were asked")
 
 
 def main():

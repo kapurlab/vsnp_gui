@@ -3,7 +3,9 @@
 
 Starts the real backend (uvicorn, the app's own env) under the latency model
 in fslat/, fires the same requests App.jsx fires on a project click, in the
-same dependency order and concurrency, and reports per-request wall time,
+same dependency order and concurrency (check the list against a real page with
+switch_probe.mjs: a request missing here is a cost nobody sees), and reports
+per-request wall time,
 the settle time (first request sent -> last response in) and the number of
 modelled filesystem calls the switch cost, backend and subprocesses alike.
 
@@ -178,6 +180,8 @@ class Cascade:
         sub(self.api, "inputs", "inputs")
         sub(self.api, "sra-download-report", "sra-download-report")
         sub(self.api, "step1/samples", "step1/samples")
+        sub(self.api, "fmdv", "fmdv")                  # every project, FMDV or not
+        sub(self.api, "sra/progress", "sra/progress")
         sub(self.api, "kraken/samples (card)", "kraken/samples")
         sub(self.api, "inputs (card)", "inputs")
         # Futures are appended while others run; drain until stable.

@@ -349,7 +349,8 @@ def test_import_record_read_under_either_name():
         check(si.read_import_json(step1 / "new")["reads"], "simulated", "today's name")
         check(si.read_import_json(step1 / "old")["reads"], "none", "the v0.4.154 name")
         check(si.read_import_json(step1 / "missing"), {}, "no record is an empty dict, not a crash")
-        check([p.parent.name for p in si.import_json_files(step1)], ["new", "old"], "both are listed, in sample order")
+        check(si.import_records(step1), {"new": (si.IMPORT_JSON, {"reads": "simulated"}),
+                                         "old": (si.LEGACY_IMPORT_JSON, {"reads": "none"})}, "both are listed, in sample order")
 
 
 def test_simulator_skips_long_masks_and_keeps_short_ones():

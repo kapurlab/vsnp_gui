@@ -14,8 +14,8 @@ took minutes on a project it had shown the day before.
 Two facts make that unnecessary. A directory's mtime changes when a direct
 child is created, removed or renamed, so anything about a sample that is a
 question about its direct children (has reads, is paired, which stats
-workbooks with which sizes and mtimes, has vcf_edits/) is answered for good
-by one listing made at one mtime. And the requests of one switch arrive
+workbooks with which sizes and mtimes, has vcf_edits/, which .json records lie
+beside them) is answered for good by one listing made at one mtime. And the requests of one switch arrive
 together, so one listing can serve them all.
 
 ``listing`` is that one listing, memoised for a few seconds so the requests
@@ -30,8 +30,10 @@ What the index cannot see, and why that is acceptable: a file rewritten IN
 PLACE under the same name changes no directory mtime. vsnp3 writes a new,
 timestamped stats workbook every run, and the edit and staging paths create
 and remove files rather than overwrite them, so nothing the app does is
-invisible to it. Correctness never depends on the file existing: a missing or
-unwritable index only means directories are listed again.
+invisible to it. The .json records are the exception: some are rewritten in
+place, so the index says only which ones EXIST and ``json_records`` reads their
+contents every time. Correctness never depends on the file existing: a missing
+or unwritable index only means directories are listed again.
 """
 
 from __future__ import annotations
@@ -43,7 +45,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 try:  # imported as app.step1_index by the backend, as a top-level module by tests
     from app.fanout import fan_out
@@ -187,7 +189,8 @@ def listing(step1_dir: Path) -> Listing:
 
 def _compute(sample: Sample, step1_dev: Optional[int]) -> Dict[str, Any]:
     """One scandir of a sample directory: its reads with their identities, its
-    stats workbooks with their signatures, and whether it holds vcf_edits."""
+    stats workbooks with their signatures, whether it holds vcf_edits, and the
+    names of the .json records in it."""
     dev = step1_dev
     if sample.is_symlink:
         try:
@@ -196,6 +199,7 @@ def _compute(sample: Sample, step1_dev: Optional[int]) -> Dict[str, Any]:
             dev = None
     fq: List[list] = []
     stats: Dict[str, list] = {}
+    records: List[str] = []
     edits = False
     try:
         with os.scandir(sample.path) as it:
@@ -203,6 +207,9 @@ def _compute(sample: Sample, step1_dev: Optional[int]) -> Dict[str, Any]:
                 n = e.name
                 if n == "vcf_edits":
                     edits = True
+                elif n.endswith(".json"):
+                    if not n.startswith("."):
+                        records.append(n)
                 elif n.endswith(".fastq.gz"):
                     # Identity as the project card counts it (see
                     # projects._add_read_identity): a plain file's inode comes
@@ -229,20 +236,27 @@ def _compute(sample: Sample, step1_dev: Optional[int]) -> Dict[str, Any]:
                     except OSError:
                         pass
     except OSError:
-        return {"fq": [], "stats": {}, "edits": False, "unreadable": True}
-    return {"fq": fq, "stats": stats, "edits": edits}
+        return {"fq": [], "stats": {}, "edits": False, "json": [], "unreadable": True}
+    return {"fq": fq, "stats": stats, "edits": edits, "json": sorted(records)}
+
+
+def _index_sig(path: Path) -> Optional[tuple]:
+    """(size, mtime_ns) of the index file, or None when there is none."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_size, st.st_mtime_ns)
 
 
 def _load(step1_dir: Path) -> Dict[str, list]:
     path = step1_dir / INDEX_BASENAME
-    try:
-        st = path.stat()
-    except OSError:
-        return {}
-    sig = (st.st_size, st.st_mtime_ns)
+    sig = _index_sig(path)
     hit = _FACTS_MEMO.get(str(step1_dir))
     if hit is not None and hit[0] == sig:
         return hit[1]
+    if sig is None:
+        return {}
     stored: Dict[str, list] = {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -266,7 +280,9 @@ def _load(step1_dir: Path) -> Dict[str, list]:
 
 
 def _save(step1_dir: Path, samples: Dict[str, list]) -> None:
-    """Atomic and best-effort: a project this user cannot write stays unindexed."""
+    """Atomic and best-effort: in a project this user cannot write, what was
+    learned is kept for this process only, so someone looking at a colleague's
+    project lists its samples once a session rather than on every visit."""
     path = step1_dir / INDEX_BASENAME
     tmp = None
     try:
@@ -279,13 +295,14 @@ def _save(step1_dir: Path, samples: Dict[str, list]) -> None:
             os.chmod(path, 0o664)  # share the index with the project's group
         except OSError:
             pass
-        try:
-            st = path.stat()
-            _FACTS_MEMO[str(step1_dir)] = ((st.st_size, st.st_mtime_ns), samples)
-        except OSError:
+        sig = _index_sig(path)
+        if sig is not None:
+            _FACTS_MEMO[str(step1_dir)] = (sig, samples)
+        else:
             _FACTS_MEMO.pop(str(step1_dir), None)
         touched(step1_dir)
     except Exception:
+        _FACTS_MEMO[str(step1_dir)] = (_index_sig(path), samples)
         if tmp:
             try:
                 os.unlink(tmp)
@@ -295,7 +312,7 @@ def _save(step1_dir: Path, samples: Dict[str, list]) -> None:
 
 def facts(step1_dir: Path, lst: Optional[Listing] = None,
           validate: bool = True) -> Dict[str, Dict[str, Any]]:
-    """name -> {fq, stats, edits} for every directory in the listing.
+    """name -> {fq, stats, edits, json} for every directory in the listing.
 
     Answered from the index for a directory whose mtime is the one recorded,
     listed afresh (all at once) for the rest, and written back when anything
@@ -311,6 +328,12 @@ def facts(step1_dir: Path, lst: Optional[Listing] = None,
     listing, and a new one is listed and recorded here); what the cards can
     miss is a read added INSIDE a directory they already knew, until that
     project is opened and the switch's own requests validate the index.
+
+    An entry recorded before the index knew about .json records has no "json".
+    A validating caller lists that directory once more, and the answer is
+    recorded; the cards do not ask about records, so they take it as it is. The
+    version stays 2 because an older backend sharing the project reads these
+    entries correctly and simply ignores the extra key.
     """
     lst = lst or listing(step1_dir)
     with _LOCK:
@@ -318,7 +341,7 @@ def facts(step1_dir: Path, lst: Optional[Listing] = None,
         if validate:
             mtimes = lst.mtimes()
             todo = [s for s in lst.samples if mtimes.get(s.name) is None or s.name not in stored
-                    or stored[s.name][0] != mtimes[s.name]]
+                    or stored[s.name][0] != mtimes[s.name] or "json" not in stored[s.name][1]]
         else:
             todo = [s for s in lst.samples if s.name not in stored]
             mtimes = lst.mtimes_for([s.name for s in todo])
@@ -360,4 +383,35 @@ def stats_sigs(step1_dir: Path) -> Dict[str, list]:
             continue
         for name, sig in fx.get(s.name, {}).get("stats", {}).items():
             out[os.path.join(s.path, name)] = sig
+    return out
+
+
+def json_records(step1_dir: Path, names: Iterable[str]) -> Dict[str, Dict[str, Optional[dict]]]:
+    """{sample: {file name: its contents}} for the .json records called `names`
+    directly inside the sample directories that hold them; a sample with none
+    of them is not a key. Contents are None when the file cannot be read or is
+    not a JSON object, so a caller can tell "unreadable" from "not there".
+
+    The way to ask "which samples have an X.json, and what does it say". Asking
+    the disk instead, with a glob or an is_file() per sample, is a round trip
+    per sample one after another: two such questions, put to every project for
+    files only FMDV and imported samples have, took a return to an 8,171-sample
+    project from 0.8 s to 43 s (v0.4.155). Here the index says who has one, and
+    only those files are opened, all at once.
+    """
+    wanted = set(names)
+    todo = [(name, record)
+            for name, f in facts(step1_dir).items()
+            for record in f.get("json", ()) if record in wanted]
+
+    def _read(item) -> Optional[dict]:
+        try:
+            data = json.loads((step1_dir / item[0] / item[1]).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    out: Dict[str, Dict[str, Optional[dict]]] = {}
+    for (name, record), data in zip(todo, fan_out(_read, todo)):
+        out.setdefault(name, {})[record] = data
     return out

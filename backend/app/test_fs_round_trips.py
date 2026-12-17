@@ -53,28 +53,46 @@ def check(actual, expected, label):
 
 
 class Calls:
-    """Counts os.stat / os.scandir / os.listdir calls, in every thread."""
+    """Counts os.stat / os.scandir / os.listdir calls, in every thread; with
+    `under`, only those about that folder or something in it."""
 
-    def __init__(self):
+    def __init__(self, under=None):
         self.n = 0
+        self.under = str(under) if under else ""
         self._lock = threading.Lock()
-        self._saved = {}
+        self._saved = []
+
+    def _ours(self, args) -> bool:
+        if not self.under:
+            return True
+        try:
+            path = os.fspath(args[0]) if args else "."
+        except TypeError:
+            return False
+        return str(path).startswith(self.under)
 
     def __enter__(self):
-        for name in ("stat", "lstat", "scandir", "listdir"):
-            real = getattr(os, name)
-            self._saved[name] = real
+        places = [(os, n, False) for n in ("stat", "lstat", "scandir", "listdir")]
+        # pathlib's glob took its own references to these at import (Python
+        # 3.13), so a Path.glob walk went uncounted: the very walks this is for.
+        globber = getattr(glob, "_StringGlobber", None)
+        places += [(globber, n, True) for n in ("lstat", "scandir") if n in vars(globber or object)]
+        for owner, name, static in places:
+            real = getattr(owner, name)
+            self._saved.append((owner, name, vars(owner)[name]))
 
             def counted(*a, _real=real, **k):
-                with self._lock:
-                    self.n += 1
+                if self._ours(a):
+                    with self._lock:
+                        self.n += 1
                 return _real(*a, **k)
-            setattr(os, name, counted)
+            setattr(owner, name, staticmethod(counted) if static else counted)
         return self
 
     def __exit__(self, *exc):
-        for name, real in self._saved.items():
-            setattr(os, name, real)
+        for owner, name, real in self._saved:
+            setattr(owner, name, real)
+        self._saved = []
 
 
 # --- oracles: the implementations these replaced, verbatim -----------------
@@ -867,6 +885,159 @@ def test_import_reads(root: Path):
     check(opens.n, 2 * n, "two opens a VCF: the header and the copy (was three)")
 
 
+def test_json_records(root: Path):
+    """json_records: which samples hold a record, and what it says, for a call
+    per record that exists rather than one or more per sample."""
+    print("the .json records beside the samples")
+    s1 = root / "records" / "step1"
+    n = 40
+    for i in range(n):
+        touch(s1 / f"S{i:03d}" / f"S{i:03d}_1.fastq.gz")
+        touch(s1 / f"S{i:03d}" / "run_metadata.json", b"{}")
+    touch(s1 / "S001" / "a.json", b'{"v": 1}')
+    touch(s1 / "S001" / "b.json", b'{"v": 2}')
+    touch(s1 / "S002" / "a.json", b"{not json")
+    touch(s1 / "S003" / "a.json", b"[1, 2]")
+    touch(s1 / "S004" / "alignment_REF" / "a.json", b'{"v": "too deep"}')
+    touch(root / "elsewhere" / "a.json", b'{"v": 5}')
+    (s1 / "S_link").symlink_to(root / "elsewhere")
+    old = time.time() - 60
+    for p in sorted([*s1.rglob("*"), root / "elsewhere"], key=lambda p: -len(p.parts)):
+        os.utime(p, (old, old))
+
+    def restart():
+        si._LISTINGS.clear()
+        si._FACTS_MEMO.clear()
+
+    expected = {"S001": {"a.json": {"v": 1}, "b.json": {"v": 2}}, "S002": {"a.json": None},
+                "S003": {"a.json": None}, "S_link": {"a.json": {"v": 5}}}
+    restart()
+    check(si.json_records(s1, ("a.json", "b.json")), expected, "who has one, and what it says; None when unreadable")
+    restart()
+    with Calls() as calls:
+        again = si.json_records(s1, ("a.json", "b.json"))
+    check(again, expected, "the same from the index, on a fresh backend")
+    check(calls.n <= n + 20, True, f"for one stat a sample ({calls.n} calls)")
+    check(si.json_records(root / "no_such_project" / "step1", ("a.json",)), {}, "no step1/, no records")
+
+    # Rewritten in place: the directory's mtime does not move, the answer does.
+    (s1 / "S001" / "a.json").write_text('{"v": 10}')
+    os.utime(s1 / "S001", (old, old))
+    si.invalidate(s1)
+    check(si.json_records(s1, ("a.json",))["S001"], {"a.json": {"v": 10}}, "a record rewritten in place is read afresh")
+    touch(s1 / "S005" / "a.json", b'{"v": 6}')
+    os.unlink(s1 / "S002" / "a.json")
+    si.invalidate(s1)
+    got = si.json_records(s1, ("a.json",))
+    check(("S005" in got, "S002" in got), (True, False), "one that appeared is found, one that went is gone")
+
+    # An index written before records were kept: the samples are listed once
+    # more, and the project cards do not pay for it.
+    idx = s1 / si.INDEX_BASENAME
+    data = json.loads(idx.read_text())
+    for entry in data["samples"].values():
+        entry[1].pop("json", None)
+    idx.write_text(json.dumps(data))
+    restart()
+    with Calls() as card:
+        pj._scan_step1(s1, set())
+    check(card.n <= 20, True, f"the card takes an older index as it is ({card.n} calls)")
+    check(set(si.json_records(s1, ("a.json",))), {"S001", "S003", "S005", "S_link"}, "an older index is completed, not believed")
+    check(all("json" in e[1] for k, e in json.loads(idx.read_text())["samples"].items() if k not in ("S005", "S002")),
+          True, "...and written back")
+
+    # Someone else's project: nothing can be written there, so what was learned
+    # is kept for the session instead of listing every sample on every visit.
+    real = si.tempfile.mkstemp
+    def refused(*_a, **_k):
+        raise PermissionError("read-only project")
+    idx.unlink()
+    restart()
+    si.tempfile.mkstemp = refused
+    try:
+        first = si.json_records(s1, ("a.json",))
+        si.invalidate(s1)
+        with Calls() as visit:
+            second = si.json_records(s1, ("a.json",))
+    finally:
+        si.tempfile.mkstemp = real
+    check((second, idx.exists()), (first, False), "a project that cannot be written gives the same answer")
+    check(visit.n <= n + 20, True, f"...and a return visit lists nothing again ({visit.n} calls)")
+
+
+# Not asked by opening a project: an export or a report the user clicks for.
+NOT_ON_A_CLICK = ("qc_summary.csv", "qc_summary.xlsx")
+
+
+def project_get_routes():
+    """Every GET under /api/projects/{project}/ that needs nothing but the
+    project, read from the app itself, so an endpoint added later is held to
+    the budget without anyone remembering to list it here."""
+    import inspect
+    for r in m.app.routes:
+        path = getattr(r, "path", "")
+        if not path.startswith("/api/projects/{project}/") or "GET" not in (getattr(r, "methods", None) or ()):
+            continue
+        tail = path.split("{project}/", 1)[1]
+        if "{" in tail or tail in NOT_ON_A_CLICK or inspect.iscoroutinefunction(r.endpoint):
+            continue
+        kw, askable = {}, True
+        for name, par in inspect.signature(r.endpoint).parameters.items():
+            if name == "project":
+                continue
+            default = getattr(par.default, "default", par.default)   # Query(x) -> x
+            if default is inspect.Parameter.empty or default is ... or type(default).__name__ == "PydanticUndefinedType":
+                askable = False   # needs an argument: a click on something in the project
+            kw[name] = default
+        if askable:
+            yield tail, r.endpoint, kw
+
+
+def test_every_project_endpoint_on_a_revisit(root: Path):
+    """Coming back to a project costs at most about one round trip a sample per
+    request, whatever the request. Two endpoints that looked in every sample
+    directory for files this project does not have made it five a sample in
+    series, on every visit, and no budget covered either of them (v0.4.155)."""
+    print("every project endpoint, on a return visit")
+    proj = root / "revisit"
+    s1 = proj / "step1"
+    n = 80
+    from openpyxl import Workbook
+    for i in range(n):
+        d = s1 / f"S{i:03d}"
+        touch(d / f"S{i:03d}_1.fastq.gz"); touch(d / f"S{i:03d}_2.fastq.gz")
+        wb = Workbook()
+        wb.active.append(["sample", "date", "Reference", "Average Depth"])
+        wb.active.append([f"S{i:03d}", "2026-01-01", "REF", 50])
+        wb.save(d / f"S{i:03d}_2026-01-01_stats.xlsx")
+        touch(d / "run_metadata.json", b"{}")
+        for f in ("_zc.vcf", "_filtered_hapall_annotated.vcf", "_nodup.bam"):
+            touch(d / "alignment_REF" / f"S{i:03d}{f}")
+        touch(d / ".provenance" / "exit_code", b"0\n")
+        touch(d / ".provenance" / "read_type", b"paired")
+    (proj / "step2" / "vcf_database").mkdir(parents=True)
+    (proj / "project.json").write_text(json.dumps({"name": "revisit", "reference": "REF"}))
+    old = time.time() - 60
+    for p in sorted(s1.rglob("*"), key=lambda p: -len(p.parts)):
+        os.utime(p, (old, old), follow_symlinks=False)
+    m._project_dir_for = lambda c, p: proj
+    rows = m._qc_rows_blocking(s1)   # the Results scan this process has already done
+    check(len(rows), n, "the Results scan has a row for every sample")
+    asked = 0
+    for tail, fn, kw in project_get_routes():
+        try:
+            fn(project="revisit", **kw)     # the first visit may build what it likes
+            si.invalidate(s1)               # the switch away outlived the shared listing
+            with Calls(under=proj) as again:
+                fn(project="revisit", **kw)
+        except m.HTTPException:
+            continue                        # nothing of that kind in this project
+        asked += 1
+        if again.n > 1.2 * n + 25:
+            check(again.n, f"at most {int(1.2 * n + 25)}", f"{tail}: calls on a return visit to {n} samples")
+    check(asked >= 20, True, f"{asked} endpoints were asked")
+
+
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="fs_round_trips_"))
     try:
@@ -883,6 +1054,8 @@ def main():
         test_status_survives_restart(tmp)
         test_group_listing(tmp)
         test_index_survives_restart(tmp)
+        test_json_records(tmp)
+        test_every_project_endpoint_on_a_revisit(tmp)
         test_staging(tmp)
         test_import_reads(tmp)
     finally:

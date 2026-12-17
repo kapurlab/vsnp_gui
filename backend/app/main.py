@@ -350,6 +350,8 @@ def _fmdv_flag_qc_rows(rows: list, step1_dir: Path) -> None:
     step and a closer reference are needed before the SNPs are trusted; it is
     not a fault of the sample. `mixed` means a second serotype holds 5% or
     more of the VP1 reads, above the 1 to 2% of barcode crosstalk."""
+    records = step1_index.json_records(
+        step1_dir, ("fmdv_consensus.json", "fmdv_vp1_type.json", "fmdv_reference.json"))
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -362,27 +364,19 @@ def _fmdv_flag_qc_rows(rows: list, step1_dir: Path) -> None:
         row["fmdv_error_rate"] = float(m.group(1)) if m else None
         m = re.search(r"(\d[\d,]*) thin calls", str(row.get("Long-read Calls Limited to N") or ""))
         row["fmdv_thin_calls"] = int(m.group(1).replace(",", "")) if m else None
-        sample_dir = step1_dir / str(row.get("sample") or "")
+        docs = records.get(str(row.get("sample") or ""), {})
         # The consensus block's numbers: how much of the genome and of VP1
         # was called (depth >= 10 and an unambiguous base), the two figures
         # a reader needs before trusting a Step 2 group or a VP1 tree.
-        c = sample_dir / "fmdv_consensus.json"
-        if c.is_file():
-            try:
-                cj = json.loads(c.read_text())
-            except (OSError, ValueError):
-                cj = {}
+        if "fmdv_consensus.json" in docs:
+            cj = docs["fmdv_consensus.json"] or {}
             row["fmdv_genome_called"] = cj.get("called_percent")
             row["fmdv_vp1_called"] = cj.get("vp1_called_percent")
             row["fmdv_consensus_length"] = cj.get("length")
         # VP1 typing (bin/fmdv_vp1_type.py): the lineage name from the nearest
         # annotated GenBank VP1, which the reads vote over 79 genomes cannot give.
-        t = sample_dir / "fmdv_vp1_type.json"
-        if t.is_file():
-            try:
-                tj = json.loads(t.read_text())
-            except (OSError, ValueError):
-                tj = {}
+        if "fmdv_vp1_type.json" in docs:
+            tj = docs["fmdv_vp1_type.json"] or {}
             best = tj.get("best") or {}
             row["fmdv_vp1_status"] = tj.get("status")
             row["fmdv_vp1_serotype"] = tj.get("serotype")
@@ -391,12 +385,8 @@ def _fmdv_flag_qc_rows(rows: list, step1_dir: Path) -> None:
             row["fmdv_vp1_identity"] = tj.get("identity")
             row["fmdv_vp1_nearest"] = " ".join(x for x in (best.get("accession"), best.get("isolate"), best.get("country"), str(best.get("year") or "")) if x)
             row["fmdv_vp1_note"] = tj.get("note")
-        p = sample_dir / "fmdv_reference.json"
-        if not p.is_file():
-            continue
-        try:
-            d = json.loads(p.read_text())
-        except (OSError, ValueError):
+        d = docs.get("fmdv_reference.json")
+        if d is None:  # not there, or unreadable
             continue
         reasons = []
         if d.get("distant"):
@@ -426,15 +416,15 @@ def _fmdv_flag_qc_rows(rows: list, step1_dir: Path) -> None:
         row["fmdv_serotype_share"] = d.get("serotype_share")
 
 
-def _flag_imported_rows(rows: list, step1_dir: Path) -> None:
+def _flag_imported_rows(rows: list, imports: Dict[str, Tuple[str, Dict]]) -> None:
     """Badge every row whose reads were simulated from an imported sequence
-    (app.seq_import). In place, in any project: the row keeps vsnp3's
-    numbers, marked so nobody reads depth or mapping rate as a measurement
-    of a sample. _annotate_qc_rows then gives it no QC verdict."""
+    (`imports` is seq_import.import_records). In place, in any project: the row
+    keeps vsnp3's numbers, marked so nobody reads depth or mapping rate as a
+    measurement of a sample. _annotate_qc_rows then gives it no QC verdict."""
     for row in rows:
         if not isinstance(row, dict) or row.get("read_type") == "sequence":
             continue
-        ij = seq_import.read_import_json(step1_dir / str(row.get("sample") or ""))
+        _name, ij = imports.get(str(row.get("sample") or ""), ("", {}))
         if ij.get("reads") == "simulated":
             row["read_type"] = "simulated"
             row["import_source"] = ij.get("source") or ""
@@ -463,24 +453,20 @@ def _annotate_qc_rows(rows: list, thresholds: Dict) -> list:
     return rows
 
 
-def _imported_sequence_rows(rows: list, step1_dir: Path, mode: str = "") -> List[Dict[str, Any]]:
-    """Results rows for the samples imported as sequences (app.seq_import)
-    that Step 1 has not run yet: no stats workbook, so the scanner never sees
-    them. Read columns stay blank; in FMDV mode the typing columns are filled
-    by _fmdv_flag_qc_rows afterwards."""
+def _imported_sequence_rows(rows: list, step1_dir: Path, imports: Dict[str, Tuple[str, Dict]],
+                            mode: str = "") -> List[Dict[str, Any]]:
+    """Results rows for the samples imported as sequences (`imports` is
+    seq_import.import_records) that Step 1 has not run yet: no stats workbook,
+    so the scanner never sees them. Read columns stay blank; in FMDV mode the
+    typing columns are filled by _fmdv_flag_qc_rows afterwards."""
     present = {str(r.get("sample") or r.get("_sample") or "") for r in rows if isinstance(r, dict)}
     out: List[Dict[str, Any]] = []
-    for p in seq_import.import_json_files(step1_dir):
-        sample = p.parent.name
+    for sample, (record_name, d) in imports.items():
         if sample in present:
             continue
-        try:
-            d = json.loads(p.read_text())
-        except (OSError, ValueError):
-            d = {}
         meta = d.get("metadata") or {}
         row = {
-            "sample": sample, "_sample": sample, "_file": str(p),
+            "sample": sample, "_sample": sample, "_file": str(step1_dir / sample / record_name),
             # simulated reads not yet run show as such; once Step 1 has run
             # the workbook row takes over (see _flag_imported_rows).
             "read_type": "simulated" if d.get("reads") == "simulated" else "sequence",
@@ -7559,48 +7545,45 @@ def fmdv_project_get(project: str):
     mode = _project_mode(project_dir)
     chosen: Dict[str, Dict] = {}
     step1 = project_dir / "step1"
-    if step1.is_dir():
-        for p in step1.glob("*/fmdv_reference.json"):
-            try:
-                d = json.loads(p.read_text())
-                c = d.get("chosen") or {}
-                chosen[p.parent.name] = {"safe": c.get("safe"), "serotype": c.get("serotype"),
-                                         "lineage": c.get("lineage"), "f_match": d.get("f_match"),
-                                         "distant": bool(d.get("distant")), "scope": d.get("scope"),
-                                         "identity": d.get("identity"), "mixed": bool(d.get("mixed")),
-                                         "serotype_share": d.get("serotype_share")}
-            except (OSError, ValueError):
-                continue
+    # The page asks this of every project it opens, FMDV or not, so it must
+    # cost nothing where there is nothing to find (step1_index.json_records).
+    records = step1_index.json_records(step1, ("fmdv_reference.json", "fmdv_vp1_type.json"))
+    for sample, docs in sorted(records.items()):
+        d = docs.get("fmdv_reference.json")
+        if d is None:
+            continue
+        c = d.get("chosen") or {}
+        chosen[sample] = {"safe": c.get("safe"), "serotype": c.get("serotype"),
+                          "lineage": c.get("lineage"), "f_match": d.get("f_match"),
+                          "distant": bool(d.get("distant")), "scope": d.get("scope"),
+                          "identity": d.get("identity"), "mixed": bool(d.get("mixed")),
+                          "serotype_share": d.get("serotype_share")}
     # Two different references in an FMDV project: the Step 1 SCOPE that
     # bounds the per-sample choice (fmdv_scope) and the reference a Step 2
     # comparison is made on (vsnp_gui's ordinary `reference`). Both reported.
     typing: Dict[str, Dict] = {}
-    if step1.is_dir():
-        for p in step1.glob("*/fmdv_vp1_type.json"):
-            try:
-                tj = json.loads(p.read_text())
-            except (OSError, ValueError):
-                continue
-            best = tj.get("best") or {}
-            typed_by = tj.get("typed_by") or {}
-            typing[p.parent.name] = {
-                "status": tj.get("status"), "serotype": tj.get("serotype"), "topotype": tj.get("topotype"),
-                "lineage": tj.get("lineage"), "identity": tj.get("identity"), "coverage": tj.get("coverage"),
-                "lineage_identity": tj.get("lineage_identity"), "agreement": tj.get("agreement"),
-                "vp1_called_percent": tj.get("vp1_called_percent"), "note": tj.get("note"),
-                "nearest": {k: best.get(k) for k in ("accession", "isolate", "country", "year", "identity", "source")},
-                "typed_by": {k: typed_by.get(k) for k in ("accession", "isolate", "country", "year", "identity")} if typed_by else None,
-            }
+    for sample, docs in sorted(records.items()):
+        tj = docs.get("fmdv_vp1_type.json")
+        if tj is None:
+            continue
+        best = tj.get("best") or {}
+        typed_by = tj.get("typed_by") or {}
+        typing[sample] = {
+            "status": tj.get("status"), "serotype": tj.get("serotype"), "topotype": tj.get("topotype"),
+            "lineage": tj.get("lineage"), "identity": tj.get("identity"), "coverage": tj.get("coverage"),
+            "lineage_identity": tj.get("lineage_identity"), "agreement": tj.get("agreement"),
+            "vp1_called_percent": tj.get("vp1_called_percent"), "note": tj.get("note"),
+            "nearest": {k: best.get(k) for k in ("accession", "isolate", "country", "year", "identity", "source")},
+            "typed_by": {k: typed_by.get(k) for k in ("accession", "isolate", "country", "year", "identity")} if typed_by else None,
+        }
     imports: Dict[str, Dict] = {}
-    if step1.is_dir():
-        for p in seq_import.import_json_files(step1):
-            try:
-                d = json.loads(p.read_text())
-            except (OSError, ValueError):
-                continue
-            imports[p.parent.name] = {"kind": d.get("kind"), "source": d.get("source"), "class": d.get("class"),
-                                      "reads": d.get("reads") or "none",
-                                      "serotype": (d.get("metadata") or {}).get("serotype"), "imported": d.get("imported")}
+    for sample, (_name, d) in seq_import.import_records(step1).items():
+        if not d:  # unreadable
+            continue
+        imports[sample] = {"kind": d.get("kind"), "source": d.get("source"), "class": d.get("class"),
+                           "reads": d.get("reads") or "none",
+                           "serotype": (d.get("metadata") or {}).get("serotype"), "imported": d.get("imported")}
+    tree_env = _fmdv_tree_env()  # once: it looks for the tools along the whole PATH
     return {"mode": mode,
             "scope": (_project_fmdv_scope(project_dir) or "FMDV") if mode == "fmdv" else "",
             "step2_reference": _project_reference(project_dir) if mode == "fmdv" else "",
@@ -7608,9 +7591,9 @@ def fmdv_project_get(project: str):
             # Sequences imported without reads, and the project's own VP1
             # context records per serotype (app.seq_import).
             "imports": imports, "project_context": seq_import.project_context_counts(project_dir),
-            "vp1_typing_ready": bool(shutil.which("blastn") or _fmdv_tree_env().get("env_bin") and Path(_fmdv_tree_env()["env_bin"], "blastn").exists()),
+            "vp1_typing_ready": bool(shutil.which("blastn") or tree_env["env_bin"] and Path(tree_env["env_bin"], "blastn").exists()),
             # Whether the VP1 tree button has its tools (mafft plus a builder).
-            "vp1_tree": {k: v for k, v in _fmdv_tree_env().items() if k in ("ready", "tree_tool", "env_bin")},
+            "vp1_tree": {k: v for k, v in tree_env.items() if k in ("ready", "tree_tool", "env_bin")},
             # The thresholds this project's verdicts actually use (defaults <
             # user config < project.json), so the criteria widget can show them.
             "qc_thresholds": _resolve_qc_thresholds(cfg, project_dir)}
@@ -10612,8 +10595,9 @@ def _qc_rows_for_export(project_dir: Path, step1_dir: Path) -> List[Dict[str, An
     added in FMDV mode. A copy: the cached rows stay as the scanner left them."""
     rows = [dict(r) for r in _qc_rows_blocking(step1_dir)]
     mode = _project_mode(project_dir)
-    rows.extend(_imported_sequence_rows(rows, step1_dir, mode))
-    _flag_imported_rows(rows, step1_dir)
+    imports = seq_import.import_records(step1_dir)
+    rows.extend(_imported_sequence_rows(rows, step1_dir, imports, mode))
+    _flag_imported_rows(rows, imports)
     if mode == "fmdv":
         _fmdv_flag_qc_rows(rows, step1_dir)
     return rows
@@ -10670,8 +10654,9 @@ def qc_summary(project: str, refresh: int = 0):
     rows = [{k: v for k, v in r.items() if not k.startswith("_sa")}
             for r in state["rows"] or []]
     mode = _project_mode(project_dir)
-    rows.extend(_imported_sequence_rows(rows, step1_dir, mode))
-    _flag_imported_rows(rows, step1_dir)
+    imports = seq_import.import_records(step1_dir)
+    rows.extend(_imported_sequence_rows(rows, step1_dir, imports, mode))
+    _flag_imported_rows(rows, imports)
     if mode == "fmdv":
         _fmdv_flag_qc_rows(rows, step1_dir)
     _annotate_qc_rows(rows, _resolve_qc_thresholds(cfg, project_dir))

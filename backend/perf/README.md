@@ -164,3 +164,30 @@ VCFs are collected or imported (`_prewarm_sample_groups` in main.py), so
 remembers each table's extent per file identity (0.46 s -> 0.002 s for nine
 tables), Source Sans 3 ships in the bundle instead of coming from Google
 Fonts, and igv.js is its own chunk (main bundle 1,859 KB -> 436 KB).
+
+`switch_probe.mjs` clicks from one project to another and back in headless
+Chrome and lists every request each click really made, how long it took and
+which were made twice:
+
+    node switch_probe.mjs http://127.0.0.1:8771/ owl small 1     (TOP=40 for all)
+
+It exists because `switch_bench.py` replays a list written by hand, and the
+list had fallen behind the page. From v0.4.155 to v0.4.177 a return to a project
+already opened was slow again, in every project, from two questions put to each
+sample directory in turn for files most projects do not have: `qc_summary`
+looking for `imported_sequence.json`, and `GET /fmdv`, which the page asks of
+every project and the bench had never been told about. The Step 1 index now
+records which `.json` records each sample directory holds
+(`step1_index.json_records`), so only files that exist are opened, all at once.
+1 ms per call, return visit:
+
+                                          v0.4.154    v0.4.177      after
+    8,171-sample owl, bench                0.79 s     43.3 s       0.80 s
+    8,171-sample owl, in Chrome           32.8 s      47.7 s       0.87 s
+    500 samples in FMDV mode, bench           --       6.5 s       0.28 s
+
+(The bench column for v0.4.154 and v0.4.177 is without `/fmdv`.) The first visit
+after the update lists each sample once more to complete the index: 1.9 s.
+`test_every_project_endpoint_on_a_revisit` in test_fs_round_trips.py holds every
+GET under `/api/projects/{project}/` to about one call a sample, taking the list
+from the app's own routes so a new one is covered without being added anywhere.

@@ -80,6 +80,7 @@ if str(_BIN) not in sys.path:
     sys.path.insert(0, str(_BIN))
 import fmdv_vp1_context as ctx  # noqa: E402  (stdlib only; the shared VP1 check and slice)
 
+from app import step1_index  # noqa: E402
 from app.ont_import import safe_sample_name  # noqa: E402
 
 VP1_MIN, VP1_MAX = ctx.VP1_MIN, ctx.VP1_MAX
@@ -486,15 +487,17 @@ def read_import_json(sample_dir: Path) -> Dict:
         return {}
 
 
-def import_json_files(step1_dir: Path) -> List[Path]:
-    """One import record per sample folder that has one, in sample order."""
-    found: Dict[str, Path] = {}
-    if not step1_dir.is_dir():
-        return []
-    for name in (IMPORT_JSON, LEGACY_IMPORT_JSON):
-        for p in step1_dir.glob(f"*/{name}"):
-            found.setdefault(p.parent.name, p)
-    return [found[k] for k in sorted(found)]
+def import_records(step1_dir: Path) -> Dict[str, Tuple[str, Dict]]:
+    """{sample: (file name, its import record)} for every sample folder that
+    has one, in sample order; the record is {} when it cannot be read. For a
+    whole project: read_import_json per sample asks the disk about every sample
+    in turn, and almost none of them were imported (step1_index.json_records)."""
+    found = step1_index.json_records(step1_dir, (IMPORT_JSON, LEGACY_IMPORT_JSON))
+    out: Dict[str, Tuple[str, Dict]] = {}
+    for sample, docs in sorted(found.items()):
+        name = IMPORT_JSON if IMPORT_JSON in docs else LEGACY_IMPORT_JSON
+        out[sample] = (name, docs[name] or {})
+    return out
 
 
 def classify(length: int, mode: str = "fmdv") -> str:

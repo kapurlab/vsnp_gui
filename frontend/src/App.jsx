@@ -1512,6 +1512,19 @@ export default function App() {
   const [dfEntries, setDfEntries] = useState(null);
   const dfEntriesGen = useRef(0);
   const dfEntriesLatest = useRef(Promise.resolve());
+  // One position looked for in every group's list at once: what was typed,
+  // what came back ({position, hits, defines, …}), which hits are ticked for
+  // removal, and the rationale that removal needs.
+  const [dfFindText, setDfFindText] = useState("");
+  const [dfFind, setDfFind] = useState(null);
+  const [dfFindBusy, setDfFindBusy] = useState(false);
+  const [dfFindPicked, setDfFindPicked] = useState({});
+  const [dfFindRationale, setDfFindRationale] = useState("");
+  const [dfFindStatus, setDfFindStatus] = useState("");
+  // What removing a group did: its own line, because the group's list (and
+  // the button) go as soon as the group does.
+  const [dfGroupStatus, setDfGroupStatus] = useState("");
+  const dfFindGen = useRef(0);
   // Which Reference Editor card is over most of the window ("define",
   // "remove", "meta"), like the panes' Expand.
   const [refCardExpanded, setRefCardExpanded] = useState("");
@@ -1522,6 +1535,10 @@ export default function App() {
   const [dfListStatus, setDfListStatus] = useState("");
   useEffect(() => { setMetaListStatus(""); setRmListStatus(""); setDfListStatus(""); }, [refEditorRef]);
   useEffect(() => { setDfListStatus(""); }, [dfFilterGroup]);
+  // Another reference's answer is not this one's.
+  useEffect(() => {
+    setDfFind(null); setDfFindStatus(""); setDfFindPicked({}); setDfGroupStatus("");
+  }, [refEditorRef]);
   // The lists' rows, rebuilt only when what was read changes: a list clears
   // its ticks when its rows change, and the page re-renders on every poll.
   const metaItems = useMemo(() => metaRows.map((r) => ({
@@ -3217,6 +3234,136 @@ export default function App() {
       `(column ${data.column}): ${(data.changed || []).map((c) => c[0]).join(", ")}` +
       `${refSharedNote(data)}. Takes effect the next time Step 2 runs.`);
     return true;
+  }
+
+  // Delete the chosen group from the define_filter: its column goes, with the
+  // defining SNP, the name and the positions it filtered.
+  async function removeDefineFilterGroup() {
+    if (!refEditorRef || !dfFilterGroup || dfFilterGroup === DF_ALL) return;
+    const d = dfEntries && dfEntries.data;
+    const defining = (d && (d.defining || []).join(", ")) || "";
+    const count = d ? (d.entries || []).length : 0;
+    const cols = (d && d.columns) || 1;
+    const rationale = await askOnPage({
+      title: `Remove the group ${dfFilterGroup}`,
+      message:
+        `Delete ${dfFilterGroup} from ${(d && d.file) || "the define_filter file"}?\n\n` +
+        `Its ${cols > 1 ? `${cols} columns go` : "column goes"}: the defining SNP` +
+        `${defining ? ` ${defining}` : ""}, the group name, and the ` +
+        `${plural(count, "position", "positions")} it filtered.\n\n` +
+        "From the next Step 2 run, samples carrying that SNP get no table or tree of their " +
+        "own. They still appear in the All table and in every other group whose defining " +
+        "SNP they carry. Nothing else in the file moves; the previous file is archived " +
+        "in .history/.",
+      rationale: true, okLabel: "Remove group",
+    });
+    if (!rationale || !rationale.trim()) { setDfGroupStatus("Cancelled — nothing was changed."); return; }
+    setDfGroupStatus("Removing the group…");
+    const res = await postRefEdit(
+      `${API_BASE}/api/references/${encodeURIComponent(refEditorRef)}/define-filter/remove-group`,
+      { group: dfFilterGroup, rationale: rationale.trim() }
+    );
+    if (!res) { setDfGroupStatus(`Cancelled — ${CANCEL_NOTE}`); return; }
+    if (!res.ok) {
+      setDfGroupStatus(await refEditError(res));
+      await loadRefEditorFiles(refEditorRef);
+      return;
+    }
+    const data = await res.json();
+    const gone = data.removed || [];
+    setDfFilterGroup("");
+    setDfFind(null);
+    setDfFindStatus("");
+    await loadRefEditorFiles(refEditorRef);
+    setDfGroupStatus(
+      `Removed the group ${data.group} — ${plural(gone.length, "column", "columns")} ` +
+      `(${gone.map((c) => `${c.column}: ${c.defining || "no defining SNP"}, ` +
+        `${plural(c.filters, "position", "positions")}`).join("; ")})` +
+      `${refSharedNote(data)}. Takes effect the next time Step 2 runs.`);
+  }
+
+  // Look one position up in every group's list at once — the question the
+  // per-group list cannot answer.
+  async function findDfPosition() {
+    const text = dfFindText.trim();
+    if (!refEditorRef || !text) return;
+    const gen = ++dfFindGen.current;
+    setDfFindBusy(true);
+    setDfFindStatus("");
+    setDfFindPicked({});
+    try {
+      const url = `${API_BASE}/api/references/${encodeURIComponent(refEditorRef)}` +
+        `/define-filter/find-position?position=${encodeURIComponent(text)}`;
+      const res = await fetch(url);
+      const data = await res.json().catch(() => ({}));
+      if (gen !== dfFindGen.current) return;
+      if (!res.ok) { setDfFind({ error: data.detail || `could not look it up (${res.status})` }); return; }
+      setDfFind(data);
+      // The position itself is ticked; a range that merely covers it is not —
+      // removing it would unfilter every other position inside it too.
+      const picked = {};
+      (data.hits || []).forEach((h, i) => { if (h.kind === "exact") picked[i] = true; });
+      setDfFindPicked(picked);
+    } catch {
+      if (gen === dfFindGen.current) setDfFind({ error: "could not look it up" });
+    } finally {
+      if (gen === dfFindGen.current) setDfFindBusy(false);
+    }
+  }
+
+  // Take the ticked entries out of every group at once: one edit, one
+  // archived copy, one audit record.
+  async function removeDfPositionEverywhere() {
+    if (!refEditorRef || !dfFind || !dfFind.hits) return;
+    const picked = (dfFind.hits || []).filter((_h, i) => dfFindPicked[i]);
+    if (!picked.length) { setDfFindStatus("Tick at least one entry to remove."); return; }
+    const rationale = dfFindRationale;
+    if (!rationale.trim()) { setDfFindStatus("Not removed: write a rationale first."); return; }
+    const ranges = picked.filter((h) => h.kind === "range");
+    const names = picked.map((h) => h.group);
+    const where = names.length <= 6
+      ? names.join(", ")
+      : `${names.slice(0, 5).join(", ")} and ${names.length - 5} more`;
+    const ok = await askOnPage({
+      title: `Stop filtering ${dfFind.position}`,
+      message:
+        `Take ${plural(picked.length, "entry", "entries")} out of ${where}?\n\n` +
+        `${dfFind.position} is back in those SNP tables from the next Step 2 run. ` +
+        (ranges.length
+          ? `${ranges.length === 1 ? "One of them is a range" : `${ranges.length} of them are ranges`} ` +
+            `(${ranges.map((h) => h.text).join(", ")}): removing ${ranges.length === 1 ? "it" : "them"} ` +
+            "brings back every other position inside as well.\n\n"
+          : "") +
+        "Each column closes up; nothing else in the file moves. " +
+        "The previous file is archived in .history/.",
+      okLabel: `Remove ${picked.length}`,
+    });
+    if (!ok) { setDfFindStatus("Cancelled — nothing was changed."); return; }
+    setDfFindStatus("Removing…");
+    const res = await postRefEdit(
+      `${API_BASE}/api/references/${encodeURIComponent(refEditorRef)}/define-filter/remove-position-everywhere`,
+      { position: dfFind.position, rationale: rationale.trim(),
+        entries: picked.map((h) => ({ column_number: h.column_number, name: h.name,
+                                      row: h.row, text: h.text })) }
+    );
+    if (!res) { setDfFindStatus(`Cancelled — ${CANCEL_NOTE}`); return; }
+    if (!res.ok) {
+      setDfFindStatus(await refEditError(res));
+      await loadRefEditorFiles(refEditorRef);
+      await findDfPosition();
+      return;
+    }
+    const data = await res.json();
+    setDfFindStatus("Removed — looking again…");
+    await loadRefEditorFiles(refEditorRef);
+    if (dfFilterGroup) await loadDfEntries(refEditorRef, dfFilterGroup);
+    await findDfPosition();
+    const cols = data.columns || [];
+    const said = cols.map((c) => `${c.name} (${c.removed.join(", ")})`);
+    setDfFindStatus(
+      `Removed ${data.position} from ${plural(cols.length, "group", "groups")}: ` +
+      (said.length <= 8 ? said.join(", ") : `${said.slice(0, 6).join(", ")} and ${said.length - 6} more`) +
+      `${refSharedNote(data)}. Takes effect the next time Step 2 runs.`);
   }
 
   // Open the xlsx in a formatted in-browser preview tab. Replaces the old
@@ -9338,6 +9485,22 @@ export default function App() {
                                                     : ""}</>}
                                             {" "}Edit or remove an entry here, or add more below.
                                           </div>
+                                          {!dfEntries.data.all_groups && refEditorWritable && dfEntries.data.writable ? (
+                                            <div style={{display:"flex", alignItems:"center", gap:"0.5em",
+                                                         flexWrap:"wrap", margin:"0.35em 0 0.1em"}}>
+                                              <button className="ghost danger-text" onClick={removeDefineFilterGroup}>
+                                                Remove this group…
+                                              </button>
+                                              <span className="muted" style={{fontSize:"0.8em"}}>
+                                                Deletes {dfFilterGroup} from the file: its defining SNP
+                                                {(dfEntries.data.defining || []).length
+                                                  ? <> <code>{dfEntries.data.defining.join(", ")}</code></> : null}
+                                                {" "}and the {plural((dfEntries.data.entries || []).length, "position", "positions")} it filters.
+                                                Samples carrying that SNP get no table or tree of their own; they stay
+                                                in the All table and in any other group they belong to.
+                                              </span>
+                                            </div>
+                                          ) : null}
                                           <RefEntryList
                                             label={`Positions filtered from ${dfGroupLabel()}`}
                                             noun="position" nounPlural="positions"
@@ -9354,6 +9517,11 @@ export default function App() {
                                           />
                                         </>
                                       )}
+                                    </div>
+                                  ) : null}
+                                  {dfGroupStatus ? (
+                                    <div className="note" style={{margin:"0.3em 0", fontSize:"0.85em"}}>
+                                      {dfGroupStatus}{dfGroupStatus.endsWith("…") ? <> <Elapsed /></> : null}
                                     </div>
                                   ) : null}
                                   {dfFilterGroup ? (
@@ -9388,6 +9556,138 @@ export default function App() {
                                 </>
                               )}
                               {dfFilterStatus && <div className="note" style={{marginTop:"0.4em", fontSize:"0.85em"}}>{dfFilterStatus}{dfFilterStatus.endsWith("…") ? <> <Elapsed /></> : null}</div>}
+                            </div>
+                          ) : null}
+                          {hasDefine && defineFile && dfGroups && dfGroups.available ? (
+                            <div style={{marginTop:"0.9em"}}>
+                              <div style={{fontWeight:600, fontSize:"0.85em", marginBottom:"0.3em"}}>Find a position in every group</div>
+                              <div className="muted" style={{fontSize:"0.82em", marginBottom:"0.3em"}}>
+                                Answers: which groups leave this position out? Every group&apos;s list and
+                                {dfGroups.all && dfGroups.all.name ? <> the <code>{dfGroups.all.name}</code> column</> : <> the first column</>}
+                                {" "}are searched at once — you do not have to know which group to look in.
+                                Then take it out of all of them in one go. Write it as
+                                {" "}<code>sequence:position</code>
+                                {(dfGroups.sequences || []).length === 1 ? <> (a bare number is read as <code>{dfGroups.sequences[0]}</code>)</> : null}.
+                              </div>
+                              <div style={{display:"flex", gap:"0.4em", alignItems:"center"}}>
+                                <input
+                                  placeholder={(dfGroups.sequences || []).length === 1
+                                    ? `${dfGroups.sequences[0]}:1234567  or  1234567` : "sequence:position"}
+                                  value={dfFindText}
+                                  spellCheck={false}
+                                  onChange={(e) => setDfFindText(e.target.value)}
+                                  onKeyDown={(e) => { if (e.key === "Enter") findDfPosition(); }}
+                                  style={{flex:"1 1 auto", minWidth:0, boxSizing:"border-box",
+                                          fontFamily:"monospace", fontSize:"0.85em"}}
+                                  aria-label="Position to look for in every group"
+                                />
+                                <button disabled={!dfFindText.trim() || dfFindBusy} onClick={findDfPosition}>
+                                  Find
+                                </button>
+                              </div>
+                              {dfFindBusy ? (
+                                <div className="note" style={{fontSize:"0.85em", marginTop:"0.4em"}}>
+                                  Looking in every group… <Elapsed />
+                                </div>
+                              ) : null}
+                              {dfFind && dfFind.error ? (
+                                <div className="note warning" style={{fontSize:"0.85em", marginTop:"0.4em"}}>{dfFind.error}</div>
+                              ) : null}
+                              {dfFind && !dfFind.error && !dfFindBusy ? (
+                                <div style={{marginTop:"0.4em"}}>
+                                  {dfFind.defines ? (
+                                    <div className="note warning" style={{fontSize:"0.82em", marginBottom:"0.3em"}}>
+                                      <code>{dfFind.position}</code> is the defining SNP of
+                                      {" "}<strong>{dfFind.defines}</strong> — it is what puts samples in that
+                                      group, not a position any list filters. To take it out, choose
+                                      {" "}{dfFind.defines} above and use <em>Remove this group</em>.
+                                    </div>
+                                  ) : null}
+                                  {(dfFind.hits || []).length === 0 ? (
+                                    <div className="note" style={{fontSize:"0.85em"}}>
+                                      <strong>{dfFind.position}</strong> is not filtered anywhere: none of the
+                                      {" "}{dfFind.groups_total} groups leaves it out, nor does
+                                      {dfFind.all_name ? <> <code>{dfFind.all_name}</code></> : <> the first column</>}.
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <div className="note" style={{fontSize:"0.85em"}}>
+                                        <strong>{dfFind.position}</strong> is left out by
+                                        {" "}{plural(dfFind.hits.length, "entry", "entries")} in
+                                        {" "}{dfFind.groups_total} groups. Untick anything that should stay.
+                                      </div>
+                                      {dfFind.hits.length > 3 ? (
+                                        <div style={{display:"flex", gap:"0.4em", alignItems:"center", marginTop:"0.3em"}}>
+                                          <button className="ghost" style={{fontSize:"0.8em", padding:"0.1em 0.5em"}}
+                                            onClick={() => setDfFindPicked(Object.fromEntries(dfFind.hits.map((_h, i) => [i, true])))}>
+                                            Tick all
+                                          </button>
+                                          <button className="ghost" style={{fontSize:"0.8em", padding:"0.1em 0.5em"}}
+                                            onClick={() => setDfFindPicked({})}>
+                                            Tick none
+                                          </button>
+                                          <button className="ghost" style={{fontSize:"0.8em", padding:"0.1em 0.5em"}}
+                                            onClick={() => setDfFindPicked(Object.fromEntries(
+                                              dfFind.hits.map((h, i) => [i, h.kind === "exact"])))}>
+                                            Only the position itself
+                                          </button>
+                                        </div>
+                                      ) : null}
+                                      <div style={{maxHeight:"240px", overflowY:"auto", fontSize:"0.8em", marginTop:"4px"}}>
+                                        <table className="ref-find-hits">
+                                          <tbody>
+                                            {dfFind.hits.map((h, i) => (
+                                              <tr key={`${h.column}-${h.row}`}>
+                                                <td style={{width:"1.6em"}}>
+                                                  <input
+                                                    type="checkbox"
+                                                    checked={!!dfFindPicked[i]}
+                                                    onChange={(e) => setDfFindPicked((cur) => ({...cur, [i]: e.target.checked}))}
+                                                    aria-label={`Remove ${h.text} from ${h.group}`}
+                                                  />
+                                                </td>
+                                                <td style={{whiteSpace:"nowrap"}}>
+                                                  {h.all_groups ? <strong>{h.group}</strong> : h.group}
+                                                </td>
+                                                <td className="muted" style={{whiteSpace:"nowrap"}}>column {h.column}</td>
+                                                <td style={{fontFamily:"monospace"}}>{h.text}</td>
+                                                <td className="muted" style={{whiteSpace:"nowrap", fontStyle:"italic"}}>
+                                                  {h.kind === "range"
+                                                    ? "a range — covers other positions too"
+                                                    : (h.all_groups ? "every group" : "")}
+                                                </td>
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                      {dfFind.writable === false ? (
+                                        <div className="note warning" style={{fontSize:"0.82em", marginTop:"0.3em"}}>
+                                          Read-only: {dfFind.not_writable_reason}
+                                        </div>
+                                      ) : (
+                                        <>
+                                          <input
+                                            placeholder="Rationale (required; kept in the audit log)"
+                                            value={dfFindRationale}
+                                            onChange={(e) => setDfFindRationale(e.target.value)}
+                                            style={{width:"100%", boxSizing:"border-box", marginTop:"0.3em"}}
+                                            aria-label="Rationale for removing this position"
+                                          />
+                                          <button
+                                            style={{marginTop:"0.3em"}}
+                                            disabled={!Object.values(dfFindPicked).some(Boolean) || !dfFindRationale.trim()}
+                                            onClick={removeDfPositionEverywhere}
+                                          >
+                                            Remove from {Object.values(dfFindPicked).filter(Boolean).length} of {dfFind.hits.length}
+                                          </button>
+                                        </>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              ) : null}
+                              {dfFindStatus && <div className="note" style={{marginTop:"0.4em", fontSize:"0.85em"}}>{dfFindStatus}{dfFindStatus.endsWith("…") ? <> <Elapsed /></> : null}</div>}
                             </div>
                           ) : null}
                         </div>

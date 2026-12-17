@@ -4992,8 +4992,12 @@ def put(r, c, v):
     row[c - 1] = v
 
 mode, op = p['mode'], p['op']
-width = max(before[2], max(p.get('owned') or [1]), int(p.get('column') or 1))
-out = {'changed': [], 'deleted_rows': [], 'cleared_rows': []}
+# 'column' is one group's list; 'columns' is the same removal across several
+# groups' lists in one edit (one archive, one audit record, one check).
+cols_p = p['cols'] if mode == 'columns' else ([p] if mode == 'column' else [])
+width = max([before[2], max(p.get('owned') or [1]), int(p.get('column') or 1)]
+            + [int(c['column']) for c in cols_p])
+out = {'changed': [], 'deleted_rows': [], 'cleared_rows': [], 'columns': []}
 
 if mode == 'rows':
     keys, owned = p['keys'], p['owned']
@@ -5054,57 +5058,64 @@ if mode == 'rows':
         out['cleared_rows'].sort()
     else:
         fail('bad_op', op)
-elif mode == 'column':
-    col = int(p['column'])
-    L = get_column_letter(col)
-    if ('' if V(2, col) is None else str(V(2, col))) != p['name']:
-        fail('moved_col')
-    last = 2
-    for r in range(3, nrows + 1):
-        if txt(V(r, col)):
-            last = r
-
-    def locate(t):
-        want = str(t['expect']).strip()
-        hint = int(t.get('row') or 0)
-        if 3 <= hint <= last and same(V(hint, col), want):
-            return hint
-        found = [r for r in range(3, last + 1) if same(V(r, col), want)]
-        if len(found) != 1:
-            fail('moved', want)
-        return found[0]
-
-    if op == 'set':
-        r = locate(p['target'])
-        v = str(p['value']).strip()
-        if not v:
-            fail('blank')
-        for rr in range(3, last + 1):
-            if rr != r and same(V(rr, col), v):
-                fail('dup', v)
-        if txt(V(r, col)) != v:
-            out['changed'].append([txt(V(r, col)), v])
-            ws.cell(row=r, column=col).value = v
-            put(r, col, v)
-        out['row'] = r
-    elif op == 'remove':
-        gone = sorted({locate(t) for t in p['targets']}, reverse=True)
-        for r in gone:
-            out['changed'].append([txt(V(r, col))])
-            if r < last:
-                ws.move_range('{0}{1}:{0}{2}'.format(L, r + 1, last), rows=-1)
-            else:
-                ws.cell(row=r, column=col).value = None
-            last -= 1
-        dropped = set(gone)
-        keep = [V(r, col) for r in range(3, nrows + 1) if r not in dropped]
-        keep += [None] * (nrows - 2 - len(keep))
-        for i, v in enumerate(keep):
-            put(3 + i, col, v)
-        out['deleted_rows'] = sorted(gone)
-        out['changed'].reverse()        # top of the column first
-    else:
+elif mode in ('column', 'columns'):
+    if mode == 'columns' and op != 'remove':
         fail('bad_op', op)
+    for cp in cols_p:
+        col = int(cp['column'])
+        L = get_column_letter(col)
+        if ('' if V(2, col) is None else str(V(2, col))) != cp['name']:
+            fail('moved_col')
+        last = 2
+        for r in range(3, nrows + 1):
+            if txt(V(r, col)):
+                last = r
+
+        def locate(t, col=col, last=last):
+            want = str(t['expect']).strip()
+            hint = int(t.get('row') or 0)
+            if 3 <= hint <= last and same(V(hint, col), want):
+                return hint
+            found = [r for r in range(3, last + 1) if same(V(r, col), want)]
+            if len(found) != 1:
+                fail('moved', want)
+            return found[0]
+
+        if op == 'set':
+            r = locate(cp['target'])
+            v = str(cp['value']).strip()
+            if not v:
+                fail('blank')
+            for rr in range(3, last + 1):
+                if rr != r and same(V(rr, col), v):
+                    fail('dup', v)
+            if txt(V(r, col)) != v:
+                out['changed'].append([txt(V(r, col)), v])
+                ws.cell(row=r, column=col).value = v
+                put(r, col, v)
+            out['row'] = r
+        elif op == 'remove':
+            gone = sorted({locate(t) for t in cp['targets']}, reverse=True)
+            took = []
+            for r in gone:
+                took.append(txt(V(r, col)))
+                if r < last:
+                    ws.move_range('{0}{1}:{0}{2}'.format(L, r + 1, last), rows=-1)
+                else:
+                    ws.cell(row=r, column=col).value = None
+                last -= 1
+            dropped = set(gone)
+            keep = [V(r, col) for r in range(3, nrows + 1) if r not in dropped]
+            keep += [None] * (nrows - 2 - len(keep))
+            for i, v in enumerate(keep):
+                put(3 + i, col, v)
+            took.reverse()              # top of the column first
+            out['changed'] += [[t, cp['name']] for t in took]
+            out['deleted_rows'] = sorted(set(out['deleted_rows']) | set(gone))
+            out['columns'].append({'column': L, 'name': cp['name'], 'removed': took,
+                                   'deleted_rows': sorted(gone)})
+        else:
+            fail('bad_op', op)
 else:
     fail('bad_mode', mode)
 
@@ -5473,6 +5484,332 @@ def ref_define_filter_remove_positions(ref_name: str, payload: DefineFilterRemov
         {"group": column["name"] or "All", "all_groups": payload.all_groups,
          "column": column["letter"]})
     return {**out, "group": column["name"] or "All", "column": column["letter"]}
+
+
+def _canon_search_position(ref_dir: Path, layout: Dict[str, Any], text: str) -> Tuple[str, int]:
+    """One typed position as the filter lists spell it: (chrom:pos, pos).
+
+    Same reading as Add: a bare number takes the only sequence's name, and a
+    position past the end of its sequence is refused rather than searched for."""
+    text = (text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Type a position to look for.")
+    contigs = ref_contigs.reference_contigs(ref_dir)
+    names = [n for n, _len in contigs] if contigs else []
+    lengths = dict(contigs) if contigs else {}
+    if ":" not in text:
+        if len(names) == 1:
+            text = f"{names[0]}:{text}"
+        elif not names and len(layout.get("header_chroms") or []) == 1:
+            text = f"{layout['header_chroms'][0]}:{text}"
+        else:
+            seqs = ", ".join(names) if names else "unknown"
+            raise HTTPException(status_code=400, detail=(
+                f"'{text}' has no sequence name, and this reference has "
+                f"{len(names) or 'an unknown number of'} sequences ({seqs}). "
+                "Write it as sequence:position."))
+    parsed = _parse_filter_entry(text)
+    if not parsed:
+        raise HTTPException(status_code=400, detail=(
+            f"'{text}' is not a position. Look for one position, as sequence:position."))
+    chrom, a, b = parsed
+    if a != b:
+        raise HTTPException(status_code=400, detail=(
+            f"'{text}' is a range. Look for one position; the answer says which "
+            "ranges cover it."))
+    if names and chrom not in lengths:
+        raise HTTPException(status_code=400, detail=(
+            f"{chrom} is not a sequence in this reference (it has {', '.join(names)})."))
+    if lengths and not (1 <= a <= lengths[chrom]):
+        raise HTTPException(status_code=400, detail=(
+            f"{chrom}:{a} is past the end of {chrom} ({lengths[chrom]:,} bases)."))
+    return f"{chrom}:{a}", a
+
+
+def _df_find_position(ref_dir: Path, position: str) -> Dict[str, Any]:
+    """Which columns of the filter file leave this position out, and whether it
+    defines a group — the whole-file answer the per-group list cannot give."""
+    target, why = sample_groups.define_filter_of(ref_dir)
+    if target is None:
+        raise HTTPException(status_code=404, detail=f"No filter file: {why}.")
+    try:
+        layout = _define_filter_layout(target)
+    except Exception as exc:  # noqa: BLE001 — say why instead of a bare 500
+        raise HTTPException(status_code=500, detail=f"{target.name} could not be read: {exc}")
+    canon, pos_n = _canon_search_position(ref_dir, layout, position)
+    chrom = canon.rpartition(":")[0]
+
+    def hits_in(col: Dict[str, Any], group: str, is_all: bool) -> List[Dict[str, Any]]:
+        found = []
+        for row, text in zip(col.get("entry_rows") or [], col["entries"]):
+            t = text.strip()
+            parsed = _parse_filter_entry(t)
+            if t == canon:
+                kind = "exact"
+            elif parsed and parsed[0] == chrom and parsed[1] <= pos_n <= parsed[2] \
+                    and "-" in t.rpartition(":")[2]:
+                kind = "range"
+            else:
+                continue
+            found.append({"group": group, "all_groups": is_all, "column": col["letter"],
+                          "column_number": col["column"], "name": col["name"],
+                          "row": row, "text": t, "kind": kind})
+        return found
+
+    hits: List[Dict[str, Any]] = []
+    all_col = layout.get("all")
+    if all_col:
+        hits += hits_in({**all_col, "letter": "A", "column": 1},
+                        all_col["name"] or "All", True)
+    for g in layout["groups"]:
+        hits += hits_in(g, g["name"], False)
+    defines = _defining_positions(layout).get(canon, "")
+    return {"file": target.name, "position": canon, "hits": hits,
+            "groups_total": len(layout["groups"]),
+            "all_name": (all_col or {}).get("name") or "",
+            "defines": defines, "target": target, "layout": layout}
+
+
+@app.get("/api/references/{ref_name}/define-filter/find-position")
+def ref_define_filter_find_position(ref_name: str, position: str = ""):
+    """Look one position up in every group's filter list at once, and say
+    whether it is also a group's defining SNP."""
+    ref_dir = _ref_dir_or_404(ref_name)
+    out = _df_find_position(ref_dir, position)
+    target = out.pop("target")
+    out.pop("layout")
+    writable, why_not = True, ""
+    try:
+        _edit_target_or_403(ref_dir, target)
+    except HTTPException as exc:
+        writable, why_not = False, str(exc.detail)
+    return {**out, "writable": writable, "not_writable_reason": why_not}
+
+
+class DefineFilterRemoveEverywhereRequest(BaseModel):
+    position: str
+    entries: List[Dict[str, Any]]   # {column_number, name, row, text}
+    rationale: str
+    ignore_lock: bool = False
+
+
+@app.post("/api/references/{ref_name}/define-filter/remove-position-everywhere")
+def ref_define_filter_remove_position_everywhere(
+        ref_name: str, payload: DefineFilterRemoveEverywhereRequest):
+    """Take one position out of every group that lists it, and out of column A,
+    in a single edit: one archived copy, one audit record, one check."""
+    rationale = _require_rationale(payload.rationale)
+    ref_dir = _ref_dir_or_404(ref_name)
+    target, why = sample_groups.define_filter_of(ref_dir)
+    if target is None:
+        raise HTTPException(status_code=404, detail=f"No filter file: {why}.")
+    by_col: Dict[int, Dict[str, Any]] = {}
+    for e in payload.entries:
+        col = int(e.get("column_number") or 0)
+        text = str(e.get("text", "")).strip()
+        if col < 1 or not text:
+            continue
+        cp = by_col.setdefault(col, {"column": col, "name": str(e.get("name", "")),
+                                     "targets": []})
+        cp["targets"].append({"row": int(e.get("row") or 0), "expect": text})
+    if not by_col:
+        raise HTTPException(status_code=400, detail="No entries were given.")
+    plan = {"mode": "columns", "op": "remove",
+            "cols": [by_col[c] for c in sorted(by_col)]}
+    out = _run_ref_cell_edit(
+        ref_name, ref_dir, target, plan, "define_filter_remove_position_everywhere",
+        rationale, payload.ignore_lock,
+        {"position": payload.position,
+         "groups": [{"name": by_col[c]["name"] or "All",
+                     "entries": [t["expect"] for t in by_col[c]["targets"]]}
+                    for c in sorted(by_col)]})
+    return {**out, "position": payload.position}
+
+
+# openpyxl mutator: deletes whole columns of a define_filter — a group's
+# defining SNP, its name and the positions it filters. Every other column is
+# compared cell by cell after the save, because this is the one edit here that
+# changes the shape of the sheet.
+_DEFINE_FILTER_REMOVE_GROUP_CODE = r"""
+import openpyxl, json, sys
+from openpyxl.utils import get_column_letter
+target = sys.argv[1]
+p = json.load(open(sys.argv[2]))
+wb = openpyxl.load_workbook(target)
+ws = wb.worksheets[0]
+
+def grid(sheet):
+    return [[None if v == '' else v for v in row]
+            for row in sheet.iter_rows(values_only=True)]
+
+def norm(rows):
+    out = [list(r) for r in rows]
+    width = max([len(r) for r in out] or [0])
+    out = [r + [None] * (width - len(r)) for r in out]
+    while out and all(v is None for v in out[-1]):
+        out.pop()
+    return out
+
+snap = [grid(sh) for sh in wb.worksheets]
+cols = sorted({int(c) for c in p['columns']}, reverse=True)
+removed = []
+for col in cols:
+    name = ws.cell(row=2, column=col).value
+    name = '' if name is None else str(name).strip()
+    if name != str(p['name']).strip():
+        sys.stderr.write('ERR:moved_col:' + name)
+        sys.exit(2)
+    head = ws.cell(row=1, column=col).value
+    n = 0
+    for r in range(3, ws.max_row + 1):
+        v = ws.cell(row=r, column=col).value
+        if v is not None and str(v).strip():
+            n += 1
+    removed.append({'column': get_column_letter(col), 'name': name,
+                    'defining': '' if head is None else str(head).strip(),
+                    'filters': n})
+    ws.delete_cols(col)
+expected = [[[v for i, v in enumerate(row) if (i + 1) not in set(cols)] for row in snap[0]]]
+expected += [[list(r) for r in g] for g in snap[1:]]
+wb.save(target)
+chk = openpyxl.load_workbook(target)
+got = [grid(sh) for sh in chk.worksheets]
+chk.close()
+if len(got) != len(expected) or any(norm(a) != norm(b) for a, b in zip(got, expected)):
+    sys.stderr.write('ERR:changed')
+    sys.exit(9)
+removed.reverse()
+print(json.dumps({'removed': removed}))
+"""
+
+
+class DefineFilterRemoveGroupRequest(BaseModel):
+    group: str
+    defining: str = ""      # one column's row-1 text; blank = every column of the group
+    rationale: str
+    ignore_lock: bool = False
+
+
+@app.post("/api/references/{ref_name}/define-filter/remove-group")
+def ref_define_filter_remove_group(ref_name: str, payload: DefineFilterRemoveGroupRequest):
+    """Delete a defining-SNP group from the filter file: its column goes, with
+    the defining SNP, the group name and the positions it filtered.
+
+    From the next Step 2 run, samples carrying that SNP get no table or tree of
+    their own: vsnp3 puts a sample in every group whose defining SNP it carries,
+    so the others it belongs to are unaffected, and it is still in the All
+    table. Column A (every group) is not a group and is refused."""
+    rationale = _require_rationale(payload.rationale)
+    cfg = load_config()
+    ref_dir = _ref_dir_or_404(ref_name)
+    target, why = sample_groups.define_filter_of(ref_dir)
+    if target is None:
+        raise HTTPException(status_code=404, detail=f"No filter file to edit: {why}.")
+    try:
+        layout = _define_filter_layout(target)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"{target.name} could not be read: {exc}")
+    group = (payload.group or "").strip()
+    all_name = ((layout.get("all") or {}).get("name") or "").strip()
+    if all_name and group.lower() == all_name.lower():
+        raise HTTPException(status_code=400, detail=(
+            f"'{all_name}' is column A — the list that applies to every group, not a group. "
+            "Remove its positions from the list instead."))
+    col = _define_filter_column(layout, group, False)
+    if col is None:
+        raise HTTPException(status_code=404, detail=f"{target.name} has no group named '{group}'.")
+    # Every column carrying this group's name, so a group split over several
+    # columns goes whole; `defining` narrows it to one of them.
+    wanted = (payload.defining or "").strip()
+    members = _df_group_columns(target, col["name"], wanted)
+    if not members:
+        raise HTTPException(status_code=404, detail=(
+            f"{target.name} has no column of '{col['name']}' defined by '{wanted}'."))
+    master = _edit_target_or_403(ref_dir, target)
+    excel_lock = _warn_if_open_in_excel(target, payload.ignore_lock)
+    _refuse_if_fragile(target)
+    old_sha, archived = _backup_ref_file(ref_dir, target, _archive_dir_for(ref_dir, master))
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False,
+                                     dir=str(ref_dir)) as tf:
+        json.dump({"name": col["name"], "columns": [m["column"] for m in members]}, tf)
+        tmp_json = tf.name
+    try:
+        result = subprocess.run(
+            conda_python_cmd(cfg, _DEFINE_FILTER_REMOVE_GROUP_CODE, [str(target), tmp_json]),
+            text=True, capture_output=True,
+        )
+    finally:
+        Path(tmp_json).unlink(missing_ok=True)
+    if result.returncode != 0:
+        err = (result.stderr or "").strip().splitlines()
+        err = err[-1] if err else ""
+        if archived and err.startswith("ERR:changed"):
+            shutil.copy2(archived, target)
+        elif archived and _sha256_of_path(target) == old_sha:
+            Path(archived).unlink(missing_ok=True)
+        if err.startswith("ERR:moved_col"):
+            detail = (f"{target.name} changed since this page read it: that column no longer "
+                      f"holds '{col['name']}'. Nothing was changed.")
+        elif err.startswith("ERR:changed"):
+            detail = (f"Refused: the saved {target.name} differed from the edit outside the "
+                      "columns it meant to delete. The original was put back; nothing was changed.")
+        else:
+            detail = f"The group was not removed: {(result.stderr or '').strip()[-400:]}"
+        raise HTTPException(status_code=500 if err.startswith("ERR:changed") else 400,
+                            detail=detail)
+    summary = json.loads(result.stdout.strip() or "{}")
+    removed = summary.get("removed") or []
+    new_sha = _sha256_of_path(target)
+    record = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "action": "define_filter_remove_group",
+        "reference": ref_name,
+        "filename": target.name,
+        "user": _current_os_user(),
+        "rationale": rationale,
+        "group": col["name"],
+        "removed_columns": removed,
+        "old_sha256": old_sha,
+        "new_sha256": new_sha,
+        "archived_old": archived,
+        "target": str(target),
+        **_shared_master_fields(ref_dir, master),
+        **({"edited_over_excel_lock": excel_lock} if excel_lock else {}),
+    }
+    audit_path = _t39_audit_append(record, _archive_dir_for(ref_dir, master))
+    return {
+        "ok": True, "filename": target.name, "group": col["name"], "removed": removed,
+        "whole_group": not wanted or len(removed) == col.get("columns", 1),
+        "archived_old": archived, "audit_log": audit_path,
+        **_shared_master_fields(ref_dir, master),
+    }
+
+
+def _df_group_columns(target: Path, name: str, defining: str = "") -> List[Dict[str, Any]]:
+    """The columns of a define_filter that carry this group name, each with its
+    row-1 defining SNP. `defining` keeps only the column with that header."""
+    import openpyxl
+    from openpyxl.utils import get_column_letter
+    wb = openpyxl.load_workbook(target, read_only=True, data_only=True)
+    try:
+        rows = [tuple(r) for r in wb.worksheets[0].iter_rows(min_row=1, max_row=2,
+                                                             values_only=True)]
+    finally:
+        wb.close()
+    heads = rows[0] if rows else ()
+    names = rows[1] if len(rows) > 1 else ()
+    out: List[Dict[str, Any]] = []
+    for i, n in enumerate(names):
+        if i == 0:
+            continue            # column A is the every-group list, never a group
+        if _df_text(n).strip() != name.strip():
+            continue
+        head = _df_text(heads[i] if i < len(heads) else "").strip()
+        if defining and head.lstrip("#").strip() != defining.lstrip("#").strip():
+            continue
+        out.append({"column": i + 1, "letter": get_column_letter(i + 1),
+                    "defining": head, "name": name})
+    return out
 
 
 class RefCreateFileRequest(BaseModel):

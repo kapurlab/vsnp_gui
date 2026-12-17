@@ -212,6 +212,48 @@ logger = logging.getLogger("uvicorn.error")
 
 install_request_safety(app)
 
+
+def _failure_reason(exc: BaseException) -> str:
+    """One line for the screen: what went wrong, and with which file."""
+    if isinstance(exc, OSError) and exc.strerror:
+        text = f"{exc.strerror}: {exc.filename}" if exc.filename else exc.strerror
+    else:
+        text = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+    return text[:500]
+
+
+@app.exception_handler(Exception)
+def _unhandled_failure(request: Request, exc: Exception):
+    """An error no route expected, answered with its reason.
+
+    The bare "Internal Server Error" reached the screen as "HTTP 500" and
+    nothing else, so on a shared site the cause could only be read from the
+    server's log by someone able to find it (USDA SciComp, twice). The pages
+    already show `detail`. Starlette raises the error again after this answer,
+    so the traceback is still logged.
+    """
+    return JSONResponse(status_code=500, content={"detail": _failure_reason(exc)})
+
+
+def _is_open_dir(p: Path) -> bool:
+    """Is `p` a folder this account can get to? False, not an error, when a
+    folder above it is closed to the account: Path.is_dir() raises there (until
+    Python 3.14), and on a shared site the locations one person registered are
+    not all open to the next."""
+    try:
+        return p.is_dir()
+    except OSError:
+        return False
+
+
+def _open_subdirs(p: Path) -> List[Path]:
+    """The folders in `p`, by name; none when this account cannot list it."""
+    try:
+        return [d for d in sorted(p.iterdir()) if _is_open_dir(d)]
+    except OSError:
+        return []
+
+
 cfg = load_config()
 
 # Job logs go to <projects_root>/.jobs when this account can write the Projects
@@ -802,7 +844,7 @@ def _project_reference_fasta_and_gff(project_dir: Path, cfg: Dict) -> tuple[str,
     if ref_name:
         for root in reference_roots(cfg):
             ref_dir = root / ref_name
-            if not ref_dir.is_dir():
+            if not _is_open_dir(ref_dir):
                 continue
             fastas = sorted(ref_dir.glob("*.fasta"))
             if fastas:
@@ -1984,17 +2026,11 @@ def _resolved_vcf_db_folders(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     disabled_shared = set(cfg.get("disabled_vcf_db_paths", []) or [])
     root = cfg.get("vcf_db_folders_root", "")
     if root:
-        root_path = Path(root)
-        if root_path.is_dir():
-            for ref_dir in sorted(root_path.iterdir()):
-                if not ref_dir.is_dir():
-                    continue
-                for db_dir in sorted(ref_dir.iterdir()):
-                    if not db_dir.is_dir():
-                        continue
-                    resolved = str(db_dir.resolve())
-                    _emit(db_dir, reference=ref_dir.name, scope="shared",
-                          enabled=resolved not in disabled_shared)
+        for ref_dir in _open_subdirs(Path(root)):
+            for db_dir in _open_subdirs(ref_dir):
+                resolved = str(db_dir.resolve())
+                _emit(db_dir, reference=ref_dir.name, scope="shared",
+                      enabled=resolved not in disabled_shared)
 
     for entry in cfg.get("vcf_db_folders", []) or []:
         if isinstance(entry, dict):
@@ -2067,8 +2103,11 @@ def _discover_vcf_refs_csv(cfg: Dict[str, str]) -> Optional[Path]:
         candidates.append(parent / "VCF_REFS" / "VCF_refs.csv")
         candidates.append(parent / "VCF_REFS" / "vcf_refs.csv")
     for c in candidates:
-        if c.exists():
-            return c
+        try:
+            if c.exists():
+                return c
+        except OSError:      # in a folder closed to this account
+            continue
     return None
 
 
@@ -9248,7 +9287,7 @@ def step2_setup(project: str):
             if not fref or not _refs_match(fref, project_reference, True):
                 continue
             folder_path = Path(folder.get("path", ""))
-            if not folder_path.is_dir():
+            if not _is_open_dir(folder_path):
                 continue
             for src in sorted(list(folder_path.glob("*_zc.vcf")) + list(folder_path.glob("*_zc.vcf.gz"))):
                 if src.name in in_db:
@@ -11305,7 +11344,8 @@ def step2_blocklist_get(project: str):
     # its names are in no list the Reference Editor shows.
     where: Dict[str, List[List[int]]] = {}
     sources: List[Dict[str, Any]] = []
-    for i, src in enumerate(_reference_blocklist_sources(cfg, ref)):
+    closed: List[str] = []
+    for i, src in enumerate(_reference_blocklist_sources(cfg, ref, closed)):
         for name, row in src["rows"]:
             where.setdefault(name, []).append([i, row])
         sources.append({
@@ -11328,6 +11368,10 @@ def step2_blocklist_get(project: str):
         "reference_dir": str(ref_dir) if ref_dir else "",
         "sources": sources,
         "where": where,
+        # Locations and workbooks this account may not open. A list in one is
+        # not applied, which the pane says: the same project can then compare
+        # different samples for two people.
+        "closed": closed,
     }
 
 
@@ -11502,7 +11546,7 @@ def step2_panels_get(project: str):
             if fref and not _refs_match(fref, ref, True):
                 continue
             p = Path(folder.get("path", ""))
-            if not p.is_dir():
+            if not _is_open_dir(p):
                 continue
             samples = sorted(
                 sample_of(f.name)
@@ -11578,7 +11622,21 @@ def _write_step1_exclusions(step2_dir: Path, samples) -> List[str]:
     return names
 
 
-def _reference_blocklist_sources(cfg: Dict, reference: Optional[str]) -> List[Dict[str, Any]]:
+# Closed locations already in the log: every Step 2 count reads them again.
+_CLOSED_LOGGED: Set[str] = set()
+
+
+def _note_closed(closed: Optional[List[str]], path: Path, why: str) -> None:
+    """Name a location the remove-list read passed over, and log it once."""
+    if closed is not None:
+        closed.append(str(path))
+    if str(path) not in _CLOSED_LOGGED:
+        _CLOSED_LOGGED.add(str(path))
+        logger.warning("remove list: %s passed over: %s", path, why)
+
+
+def _reference_blocklist_sources(cfg: Dict, reference: Optional[str],
+                                 closed: Optional[List[str]] = None) -> List[Dict[str, Any]]:
     """Every workbook tier A reads, with the rows each one lists.
 
     One entry per *_remove_from_analysis*.xlsx in a folder named `reference`
@@ -11594,6 +11652,13 @@ def _reference_blocklist_sources(cfg: Dict, reference: Optional[str]) -> List[Di
     the Reference Editor opens — or None when no registered root holds it. It
     is decided from the resolved roots and folder checks this walk makes
     anyway, so knowing it costs no filesystem call.
+
+    A folder or workbook this account may not open is passed over, as every
+    other walk of these locations does, and named in `closed` when the caller
+    gives a list. One closed location used to fail the whole read, and with it
+    the Step 2 counts and Run, for every user it was closed to (USDA SciComp,
+    2026-12-17: fine for the person who set the location up, HTTP 500 for the
+    next).
     """
     if not reference:
         return []
@@ -11624,17 +11689,30 @@ def _reference_blocklist_sources(cfg: Dict, reference: Optional[str]) -> List[Di
     found: List[Tuple[str, Dict[str, Any]]] = []
     for root, key in roots:
         ref_dir = root / reference
-        if not ref_dir.is_dir():
+        try:
+            if not ref_dir.is_dir():
+                continue
+        except OSError as exc:
+            _note_closed(closed, root, _failure_reason(exc))
             continue
         holding.add(key)
-        for f in sorted(ref_dir.glob("*remove_from_analysis*.xlsx")):
+        workbooks = sorted(ref_dir.glob("*remove_from_analysis*.xlsx"))
+        # glob finds nothing in a folder it may not list, and does not say so.
+        if not workbooks and not os.access(ref_dir, os.R_OK | os.X_OK):
+            _note_closed(closed, ref_dir, "this account may not list it")
+        for f in workbooks:
             if f.name.startswith("~$"):
                 continue
+            rows = _read_remove_xlsx_rows(f)
+            # Asked only of a list that gave nothing, so a readable one costs
+            # no extra call: empty, or closed to this account?
+            if not rows and not os.access(f, os.R_OK):
+                _note_closed(closed, f, "this account may not read it")
             found.append((key, {
                 "path": str(f),
                 "file": f.name,
                 "folder": str(ref_dir),
-                "rows": _read_remove_xlsx_rows(f),
+                "rows": rows,
             }))
     # vsnp3's -t rule (and _project_reference_dir's): first registered root
     # that holds the folder wins.
@@ -11672,7 +11750,7 @@ def _reference_panel_accessions(cfg: Dict, reference: Optional[str]) -> set:
         if fref and not _refs_match(fref, reference, True):
             continue
         p = Path(folder.get("path", ""))
-        if not p.is_dir():
+        if not _is_open_dir(p):
             continue
         for f in list(p.glob("*_zc.vcf")) + list(p.glob("*_zc.vcf.gz")):
             names.add(sample_of(f.name))
@@ -11699,7 +11777,7 @@ def _reference_panels_by_name(cfg: Dict, reference: Optional[str]) -> List[tuple
         if fref and not _refs_match(fref, reference, True):
             continue
         p = Path(folder.get("path", ""))
-        if not p.is_dir():
+        if not _is_open_dir(p):
             continue
         accs = {
             sample_of(f.name)

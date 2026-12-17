@@ -1326,6 +1326,9 @@ export default function App() {
   const [step2BlocklistSources, setStep2BlocklistSources] = useState([]);
   const [step2BlocklistWhere, setStep2BlocklistWhere] = useState({});
   const [step2BlocklistRefDir, setStep2BlocklistRefDir] = useState("");
+  // Reference locations and workbooks this account may not open: a remove
+  // list in one is not applied, and the sample list says so.
+  const [step2BlocklistClosed, setStep2BlocklistClosed] = useState([]);
   // {stored sample name: [every other name it goes by]}, for this project's
   // samples. Lets every "Filter samples…" box match the spelling a SNP table
   // or a tree uses.
@@ -2418,6 +2421,15 @@ export default function App() {
           <button type="button" className="ghost action s2-retry" onClick={() => loadVcfSourceSamples()}>
             Try again
           </button>
+        </div>
+      ) : null}
+      {step2BlocklistClosed.length > 0 ? (
+        <div className="s2-list-fact" data-testid="step2-remove-closed">
+          Your account cannot open{" "}
+          {step2BlocklistClosed.map((p, i) => (
+            <React.Fragment key={p}>{i ? ", " : ""}<code style={{wordBreak:"break-all"}}>{p}</code></React.Fragment>
+          ))}
+          , so any remove list there is not applied. To have it applied, ask whoever looks after that folder to let you read it.
         </div>
       ) : null}
     </>
@@ -4070,6 +4082,7 @@ export default function App() {
     setStep2BlocklistSources([]);
     setStep2BlocklistWhere({});
     setStep2BlocklistRefDir("");
+    setStep2BlocklistClosed([]);
     setStep2QcExcluded({});
     setStep2BuildExcluded({});
     setStep2PanelAccessions({});
@@ -5330,6 +5343,7 @@ export default function App() {
       setStep2BlocklistSources([]);
       setStep2BlocklistWhere({});
       setStep2BlocklistRefDir("");
+      setStep2BlocklistClosed([]);
       return;
     }
     const proj = selectedProject;
@@ -5342,6 +5356,7 @@ export default function App() {
     setStep2BlocklistSources(data.sources || []);
     setStep2BlocklistWhere(data.where || {});
     setStep2BlocklistRefDir(data.reference_dir || "");
+    setStep2BlocklistClosed(data.closed || []);
   }
 
   async function loadProjectNameAliases() {

@@ -100,8 +100,32 @@ def human_bytes(n: int) -> str:
     return f"{value:.2f} TB"
 
 
-def _sanitized_sample_and_name(filename: str) -> Tuple[str, str]:
-    """Return (sample, on-disk filename) for a FASTQ, dashing the sample prefix.
+# bcl2fastq and BCL Convert decorate every file they write with the sample's
+# place on the flowcell: <name>_S<n>_L<lll>_<R1|R2>_001.fastq.gz. S7 is the
+# sample's row in the sample sheet and L001 the lane — the machine's
+# bookkeeping, not the sample's identity, and nobody in a laboratory calls a
+# sample "25-0000-001-S7-L001". It was carried into the sample name, the folder
+# name, the VCF, the Results table and every tree label, because the rule here
+# was written for SRA dumps (SRR…_1.fastq.gz), where there is no such tail.
+# Dropped by default; `keep_run_position` puts it back for the one case that
+# needs it (see stage_samples: two files whose names differ ONLY in that tail).
+# The dashed form is this program's own earlier output: Grab dashed the whole
+# prefix, so a download/ staged before this change holds 25-0000-002-S1-L001.
+# Both parts are required there — a sample legitimately ending in "-S1" is
+# ordinary, one ending in "-S1-L001" is not — so no real name is cut short.
+_ILLUMINA_TAIL_RE = re.compile(r"(?:_S\d+(?:_L\d{3,4})?|-S\d+-L\d{3,4})$")
+
+
+def run_position_dropped(sample: str) -> str:
+    """<name>_S7_L001 -> <name>. Unchanged when there is no such tail, and
+    never returns an empty name (a file called S7_L001_R1.fastq.gz keeps it)."""
+    short = _ILLUMINA_TAIL_RE.sub("", sample)
+    return short or sample
+
+
+def _sanitized_sample_and_name(filename: str, keep_run_position: bool = False) -> Tuple[str, str]:
+    """Return (sample, on-disk filename) for a FASTQ, dashing the sample prefix
+    and dropping the Illumina run position.
 
     vSNP3 derives the sample name from the FASTQ filename by splitting at the
     FIRST '_'. An underscore *inside* the sample prefix therefore collapses every
@@ -110,14 +134,19 @@ def _sanitized_sample_and_name(filename: str) -> Tuple[str, str]:
     prefix's underscores with '-' (Mg_280 -> Mg-280) keeps each sample distinct
     while leaving the _R1/_R2 read indicator and any _001 lane suffix intact.
 
-    Returns the original name unchanged when the prefix has no underscore.
+    Which is also why the sample name is NOT simply everything left of the
+    first underscore: that is what vSNP3 does, and it is the collapse this
+    function exists to prevent.
+
+    Returns the original name unchanged when nothing needed changing.
     """
     m = _FASTQ_SAMPLE_RE.match(filename)
-    sample = m.group(1) if m else filename.split(".")[0]
+    matched = m.group(1) if m else filename.split(".")[0]
+    sample = matched if keep_run_position else run_position_dropped(matched)
     safe = sample.replace("_", "-")
-    if safe == sample:
-        return sample, filename
-    return safe, safe + filename[len(sample):]
+    if safe == matched:
+        return safe, filename
+    return safe, safe + filename[len(matched):]
 
 
 def group_key(filename: str) -> str:
@@ -578,8 +607,28 @@ def stage(download_dir: Path, step1_dir: Path) -> Dict[str, object]:
     # re-run, is a no-op.
     renamed = 0
     resolved: List[Tuple[str, Path]] = []
+    # Dropping the Illumina run position (_S7_L001) is safe only while it is
+    # not the only thing telling two samples apart. A run delivered twice under
+    # two sample sheets — <id>_S1_L001 beside <id>-002_S1_L001, and <id>_S2
+    # beside <id>-005_S2 (18 December 2026) — has six files that would all
+    # become "<id>", and merging six libraries into one folder is worse than an
+    # ugly name. So the tail is kept, for those samples only, when shortening
+    # would make two of them share a name.
+    shortened: Dict[str, List[str]] = {}
     for path in fastqs:
-        sample, safe_name = _sanitized_sample_and_name(path.name)
+        full = _sanitized_sample_and_name(path.name, keep_run_position=True)[0]
+        short = _sanitized_sample_and_name(path.name)[0]
+        shortened.setdefault(short, [])
+        if full not in shortened[short]:
+            shortened[short].append(full)
+    keep_tail = {f for short, fulls in shortened.items() if len(fulls) > 1 for f in fulls}
+    for full in sorted(keep_tail):
+        _log(f"[WARN] {full}: keeping the run position in the name — without it "
+             f"this sample and another would share one name")
+    for path in fastqs:
+        full_sample = _sanitized_sample_and_name(path.name, keep_run_position=True)[0]
+        sample, safe_name = _sanitized_sample_and_name(
+            path.name, keep_run_position=full_sample in keep_tail)
         if safe_name != path.name:
             new_path = path.with_name(safe_name)
             if new_path.exists():

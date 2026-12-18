@@ -2241,7 +2241,7 @@ export default function App() {
   const expandedPaneShown = Boolean(expandedPane) && (
     expandedPane === "projects" || expandedPane === "inputs" ? showRowProjects
       : expandedPane === "step1" || expandedPane === "step1-results" ? showRowStep1
-        : expandedPane === "step2-results" ? showRowStep2 : false);
+        : expandedPane === "step2" || expandedPane === "step2-results" ? showRowStep2 : false);
   useEffect(() => {
     if (!expandedPaneShown) return undefined;
     const onKey = (e) => {
@@ -6085,6 +6085,12 @@ export default function App() {
   function groupPairedFiles(files) {
     const PAIR_RE = /^(.+?)_R?([12])(?:_\d+)?\.(?:fastq|fq)(?:\.gz)?$/i;
     const FASTQ_RE = /\.(?:fastq|fq)(?:\.gz)?$/i;
+    // The same rule Grab uses (step1_staging.run_position_dropped): the
+    // Illumina run position, _S7 or _S7_L001, is the flowcell's bookkeeping
+    // and not part of the sample's name. Stripped here too, so this list and
+    // the Step 1 folders agree about what a sample is called.
+    const RUN_POS_RE = /(?:_S\d+(?:_L\d{3,4})?|-S\d+-L\d{3,4})$/;
+    const sampleOf = (stem) => stem.replace(RUN_POS_RE, "") || stem;
     const groups = [];
     const sampleIdx = new Map();
     for (const f of files) {
@@ -6094,7 +6100,7 @@ export default function App() {
       const m = f.name.match(PAIR_RE);
       const fmtime = Number(f.mtime) || 0;
       if (m) {
-        const sample = m[1];
+        const sample = sampleOf(m[1]);
         if (sampleIdx.has(sample)) {
           const g = groups[sampleIdx.get(sample)];
           g.files.push(f);
@@ -6111,7 +6117,7 @@ export default function App() {
         // ERR1198997.fastq.gz -> ERR1198997). Keeping the full name here made
         // isSampleRunInStep1 never match, so run single-end samples wrongly
         // stayed in "Files in download".
-        const sample = f.name.replace(FASTQ_RE, "");
+        const sample = sampleOf(f.name.replace(FASTQ_RE, ""));
         groups.push({ sample, files: [f], totalSize: f.size, isPair: false, mtime: fmtime });
       }
     }
@@ -11708,8 +11714,11 @@ export default function App() {
 
         {showRowStep2 ? (
           <div className="row-grid row-grid-split">
-          <section className="panel run-panel">
-            <h2>Step 2</h2>
+          <section className={paneClass("panel run-panel", "step2")}>
+            <div className="pane-head">
+              <h2>Step 2</h2>
+              {paneExpand("step2", "the Step 2 pane")}
+            </div>
             <div className="block">
               <p className="muted" style={{marginTop:0, marginBottom:"0.5em", fontSize:"0.85em"}}>
                 Step 2 compares a set of VCFs to build the SNP matrix and tree. Tick the sources that go

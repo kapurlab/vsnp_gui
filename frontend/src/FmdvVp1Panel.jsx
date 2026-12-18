@@ -25,6 +25,10 @@ import Elapsed from "./Elapsed.jsx";
 export default function FmdvVp1Panel({ apiBase, project, fmdvInfo, disabled, onInfo, onTreeDone, onLogJob, step1Done = 0, treeBuilding = false }) {
   const [jobId, setJobId] = useState("");
   const [msg, setMsg] = useState("");
+  // Type any part of a name to narrow the table — the same box, and the same
+  // "contains, case ignored" rule, as the Samples list in Step 1. A run of a
+  // hundred samples is read by looking for one of them.
+  const [filter, setFilter] = useState("");
   const [starting, setStarting] = useState("");  // the project whose request is on its way
   const pollRef = useRef(null);
   const projectRef = useRef(project);
@@ -89,6 +93,8 @@ export default function FmdvVp1Panel({ apiBase, project, fmdvInfo, disabled, onI
   const typing = fmdvInfo?.vp1_typing || {};
   const samples = Array.from(new Set([...Object.keys(chosen), ...Object.keys(typing)])).sort();
   const typed = samples.filter((s) => typing[s]?.status === "typed").length;
+  const needle = filter.trim().toLowerCase();
+  const shown = needle ? samples.filter((s) => s.toLowerCase().includes(needle)) : samples;
   const running = !!jobId || (Boolean(project) && starting === project);
 
   const pct = (v) => (typeof v === "number" ? `${v.toFixed(1)}%` : "-");
@@ -114,6 +120,24 @@ export default function FmdvVp1Panel({ apiBase, project, fmdvInfo, disabled, onI
           names its <b>serotype</b>, <b>topotype</b> and <b>lineage</b>. Step 1 does this for each sample as it
           finishes — these are its results, not something you need to start.
         </p>
+        {samples.length > 5 ? (
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5em", marginBottom: "0.4em" }}>
+            <input
+              type="search"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Filter samples…"
+              aria-label="Filter the samples in this table"
+              title="Show only the samples whose name contains what you type. Any part of the name will do."
+              style={{ flex: "1 1 14em", maxWidth: "22em" }}
+            />
+            {needle ? (
+              <span className="muted" style={{ fontSize: "0.85em" }}>
+                {shown.length} of {samples.length}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         {samples.length ? (
           <div className="vp1-scroll vp1-short">
             <table>
@@ -130,7 +154,7 @@ export default function FmdvVp1Panel({ apiBase, project, fmdvInfo, disabled, onI
                 </tr>
               </thead>
               <tbody>
-                {samples.map((s) => {
+                {shown.map((s) => {
                   const t = typing[s];
                   const c = chosen[s] || {};
                   const disagree = t?.serotype && c.serotype && t.serotype !== c.serotype;
@@ -153,6 +177,9 @@ export default function FmdvVp1Panel({ apiBase, project, fmdvInfo, disabled, onI
                 })}
               </tbody>
             </table>
+            {needle && !shown.length ? (
+              <p className="vp1-hint" style={{ margin: "0.4em" }}>No sample matches “{filter.trim()}”.</p>
+            ) : null}
           </div>
         ) : (
           <p className="vp1-hint">Run Step 1 first: each sample is identified as its sequence is written.</p>

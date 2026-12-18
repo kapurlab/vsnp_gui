@@ -26,6 +26,31 @@ def assert_eq(actual, expected, label):
 
 def main() -> int:
     print("[_sanitized_sample_and_name]")
+    # The Illumina run position is the machine's bookkeeping, not the sample's
+    # name: bcl2fastq writes <name>_S<n>_L<lll>_R1_001.fastq.gz, and carrying
+    # S1 and L001 into the sample name put "25-0000-002-S1-L001" through the
+    # folder, the VCF, the Results table and every tree label (18 December
+    # 2026). Dropped; everything else about the name is left alone.
+    assert_eq(_sanitized_sample_and_name("FMD-23-001_S1_L001_R1_001.fastq.gz"),
+              ("FMD-23-001", "FMD-23-001_R1_001.fastq.gz"), "_S1_L001 dropped")
+    assert_eq(_sanitized_sample_and_name("FMD-23-001VI_S6_L001_R2_001.fastq.gz"),
+              ("FMD-23-001VI", "FMD-23-001VI_R2_001.fastq.gz"), "and on R2")
+    assert_eq(_sanitized_sample_and_name("Plate3-A07_S12_R1_001.fastq.gz"),
+              ("Plate3-A07", "Plate3-A07_R1_001.fastq.gz"), "an S number with no lane too")
+    assert_eq(_sanitized_sample_and_name("Undetermined_S0_L001_R1_001.fastq.gz"),
+              ("Undetermined", "Undetermined_R1_001.fastq.gz"), "the undetermined bin keeps its name")
+    # Kept when asked for: two samples whose names differ only in that tail
+    # would otherwise share one folder (stage_samples decides this per batch).
+    assert_eq(_sanitized_sample_and_name("FMD-23-001_S1_L001_R1_001.fastq.gz",
+                                         keep_run_position=True),
+              ("FMD-23-001-S1-L001", "FMD-23-001-S1-L001_R1_001.fastq.gz"),
+              "kept when the batch needs it to tell two samples apart")
+    # Not to be confused with the sample's own name: only an S-number, and an
+    # optional three or four digit lane, at the very end.
+    assert_eq(_sanitized_sample_and_name("Sample_S_aureus_R1.fastq.gz")[0],
+              "Sample-S-aureus", "an _S that is not a run position is kept")
+    assert_eq(_sanitized_sample_and_name("S7_L001_R1_001.fastq.gz")[0],
+              "S7-L001", "a name that is ONLY a run position keeps it")
     # Underscored prefixes get dashed; _R1/_R2 indicator preserved.
     assert_eq(_sanitized_sample_and_name("Mg_280_R1.fastq.gz"),
               ("Mg-280", "Mg-280_R1.fastq.gz"), "Mg_280 R1 dashed")

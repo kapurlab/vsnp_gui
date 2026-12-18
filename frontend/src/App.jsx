@@ -4864,12 +4864,21 @@ export default function App() {
     } catch (_) {
       // Non-fatal — the table just shows everything unchecked.
     }
+    // The reference a run would use, read back from what Step 1 did — but only
+    // when the Results rows agree on one. In FMDV mode they do not: each sample
+    // sits on its nearest lineage, so taking the FIRST row's reference put a
+    // lineage beside Run that nothing had chosen, and the pill made the screen
+    // read as though the comparison reference were settled. Worse, it silenced
+    // the one message that says what to do ("Choose the lineage to compare on
+    // first: box 0"), leaving the mixed-set veto as the only thing on screen
+    // (an FMD panel, 18 December 2026). Several references = no answer here;
+    // box 0 is where the choice is made.
     if (!reference) {
-      const refCandidate = rows
+      const known = [...new Set(rows
         .map((r) => normalizeReferenceName(r.Reference))
-        .find((r) => r && references.some((ref) => ref.name === r));
-      if (refCandidate) {
-        setReference(refCandidate);
+        .filter((r) => r && references.some((ref) => ref.name === r)))];
+      if (known.length === 1) {
+        setReference(known[0]);
       }
     }
     try {
@@ -11958,14 +11967,20 @@ export default function App() {
                       </span>
                     ) : (
                       <span className="muted" style={{fontSize:"0.85em"}}>
-                        not set yet — Step 1 records it (choose it under Reference in Step 1)
+                        {fmdvOn
+                          ? "not chosen yet — choose the lineage in box 0 above"
+                          : "not set yet — Step 1 records it (choose it under Reference in Step 1)"}
                       </span>
                     )}
                   </div>
                   {!importReference ? (
                     <div className="step2-src-hint">
-                      This project has no reference yet. Choose one under Reference in Step 1 and run Step 1;
-                      the databases for that reference are listed here once it is recorded.
+                      {fmdvOn
+                        ? "Nothing to choose here yet. This project's samples sit on several lineage references; "
+                          + "pick the one this run compares on in box 0 above, and the reference databases built on "
+                          + "that lineage are listed here."
+                        : "This project has no reference yet. Choose one under Reference in Step 1 and run Step 1; "
+                          + "the databases for that reference are listed here once it is recorded."}
                     </div>
                   ) : !step2AvailablePanels.length ? (
                     <div className="step2-src-hint">
@@ -13271,6 +13286,21 @@ export default function App() {
                     <div className="muted" style={{ marginTop: "0.3rem", fontSize: "0.9em" }}>
                       For serotype and topotype across all of them, use the <strong>VP1</strong> tab: it needs no
                       reference to be chosen.
+                    </div>
+                    {/* The question this note leaves open, and the one the
+                        screen was silent about: these samples belong together,
+                        so how do they get into ONE matrix? Pinning the genome
+                        in Step 1 is the answer, and the coverage cost is the
+                        reason it is not the default (an FMD panel measured 18
+                        December 2026: a serotype O isolate pinned to a SAT2
+                        genome covered 52% of it, against 99% of its own
+                        lineage). */}
+                    <div className="muted" style={{ marginTop: "0.3rem", fontSize: "0.9em" }}>
+                      To compare several of them in <strong>one</strong> whole-genome run, put them on one reference:
+                      in Step 1 set <strong>Genome</strong> under the scope boxes, tick <strong>Force re-run</strong>,
+                      and run Step 1 again — every sample then maps to that genome. Stay inside a serotype. Pinned to
+                      another serotype's genome a sample covers about half of it instead of nearly all, and the matrix
+                      is then mostly missing data.
                     </div>
                   </div>
                 ) : !step2RefAudit.project_reference ? (

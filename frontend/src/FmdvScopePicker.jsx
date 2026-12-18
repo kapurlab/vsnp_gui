@@ -47,8 +47,21 @@ export default function FmdvScopePicker({ lineages, scope, onChange, disabled })
   const set = (next) => onChange(buildScope(next));
   const lineageToken = (lin) => (lin === "(unassigned)" ? "" : lin);
 
+  // No library: Run is refused until one is built (the backend says so in the
+  // same words), so say here what to do about it. The command differs on a
+  // shared install, and before this the panel named only the personal one —
+  // which builds a library in the installing account's home, where no other
+  // account can see it.
   if (!lineages) {
-    return <div className="muted" style={{ fontSize: "0.9em" }}>FMDV reference library not found. Build it once: <code>bin/bdtools setup-databases fmdv</code> on a bdtools install, or <code>bin/fmdv_library_build.sh</code> in this checkout.</div>;
+    return (
+      <div className="note warning" style={{ fontSize: "0.9em" }}>
+        <strong>The FMDV reference library has not been built on this install.</strong>{" "}
+        Every sample is matched against it, so Run is refused until it is there. Build it once
+        (about five minutes, it needs the internet):
+        <div style={{ marginTop: "4px" }}><code>bin/bdtools setup-databases fmdv</code> on your own computer</div>
+        <div><code>bin/bdtools setup-databases fmdv --shared</code> on a shared install (a site administrator runs it)</div>
+      </div>
+    );
   }
 
   return (

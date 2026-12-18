@@ -10933,14 +10933,22 @@ export default function App() {
                               <td title={row.Reference || undefined}>{row.Reference ? referenceCellLabel(row.Reference) : "-"}</td>
                               {fmdvOn ? (
                                 <>
+                                  {/* The serotype is the sample's, so it stays empty unless the
+                                      capsid said so: a reference picked on the conserved part of
+                                      the genome alone carries none (see fmdv_choose_reference.py),
+                                      and this cell used to print its serotype anyway. */}
                                   <td title={row.read_type === "sequence"
                                     ? "Serotype as entered at import (from the nearest panel VP1, or the record's own label)."
+                                    : row.fmdv_serotype_supported === false
+                                    ? `Not determined: no read reached the serotyping region (VP1), so nothing here establishes a serotype. The sample was aligned to ${row.fmdv_chosen || "a reference"}, chosen on the conserved part of the genome, which splits between serotypes at random.`
                                     : row.fmdv_mixed && row.fmdv_serotype_share
                                     ? "Mixed serotypes: " + Object.entries(row.fmdv_serotype_share).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(", ")
                                     : row.fmdv_composition_basis === "undetermined"
                                       ? "Serotype of the lineage reference the chooser put this sample on. Too few reads reached any VP1 to say whether a second serotype is present."
                                       : "Serotype of the lineage reference the chooser put this sample on (competitive mapping to the VP1 panel)."}>
-                                    {row.fmdv_serotype || "-"}{row.fmdv_mixed ? " ⚠" : row.fmdv_composition_basis === "undetermined" ? " ?" : ""}
+                                    {row.fmdv_serotype_supported === false
+                                      ? <span className="muted">not determined</span>
+                                      : <>{row.fmdv_serotype || "-"}{row.fmdv_mixed ? " ⚠" : row.fmdv_composition_basis === "undetermined" ? " ?" : ""}</>}
                                   </td>
                                   <td title={row.read_type === "sequence" ? "Lineage as entered at import; the Topotype (VP1) column is what the typing says." : (row.fmdv_chosen || "Topotype or lineage of the chosen reference.")}>{row.fmdv_lineage || "-"}</td>
                                   <td title={row.fmdv_vp1_status === "typed"

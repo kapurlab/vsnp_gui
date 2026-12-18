@@ -90,6 +90,9 @@ def main() -> int:
             notes.append("two serotypes in the reads (" + ", ".join(f"{k} {v:.0%}" for k, v in list(sh.items())[:2]) + "): repeat or plaque-purify before the call is used")
         if ref.get("distant"):
             notes.append("no close genome in the library: lineage call provisional")
+        if chosen and ref.get("serotype_supported") is False:
+            notes.append(f"serotype not determined: no read reached VP1, so {chosen.get('safe') or 'the reference'} "
+                         "was chosen on the conserved part of the genome, which carries no serotype")
         if typed and not typ.get("lineage"):
             notes.append("no annotated record within 3% of the nearest: lineage unassigned")
         if typ.get("note"):
@@ -101,7 +104,13 @@ def main() -> int:
         if not typed:
             notes.append(f"VP1 not typed: {typ.get('status') or 'no result'}")
         rows.append({
-            "sample": s, "serotype": typ.get("serotype") if typed else (chosen.get("serotype") or ""),
+            # The serotype column, like the Results table's, is the SAMPLE's
+            # serotype: a reference chosen on the conserved part of the genome
+            # does not give one (see fmdv_choose_reference.decide_vote).
+            "sample": s,
+            "serotype": (typ.get("serotype") if typed
+                         else ("" if ref.get("serotype_supported") is False
+                               else (chosen.get("serotype") or ""))),
             "lineage": typ.get("lineage") if typed else "", "typed": typed,
             "nearest": f"{best.get('country', '')} {best.get('year', '') if str(best.get('year')) not in ('0', 'None', '') else ''}".strip() or "-",
             "nearest_acc": best.get("accession", ""), "identity": typ.get("identity"),

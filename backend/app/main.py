@@ -446,7 +446,18 @@ def _fmdv_flag_qc_rows(rows: list, step1_dir: Path) -> None:
         # table showed only the Illumina QC columns and nothing about which
         # lineage reference the sample was put on or how well it fitted.
         chosen = d.get("chosen") or {}
-        row["fmdv_serotype"] = chosen.get("serotype")
+        # The serotype column is the sample's serotype, so it is filled only
+        # when the capsid said so. A reference chosen on the conserved part of
+        # the genome alone carries no serotype (see fmdv_choose_reference.py),
+        # and printing its serotype there put "SAT1" against a SAT2 sample on
+        # a panel measured 18 December 2026. The chosen reference is still
+        # named in its own column, and the row is flagged for review.
+        row["fmdv_serotype_supported"] = d.get("serotype_supported", True)
+        row["fmdv_serotype"] = chosen.get("serotype") if row["fmdv_serotype_supported"] else ""
+        if chosen and not row["fmdv_serotype_supported"]:
+            reasons.append("serotype not determined: no read reached VP1")
+            row["_contamination"] = True
+            row["_contamination_reason"] = "; ".join(reasons)
         row["fmdv_lineage"] = chosen.get("lineage")
         row["fmdv_chosen"] = chosen.get("safe")
         row["fmdv_f_match"] = d.get("f_match")
@@ -1251,6 +1262,12 @@ def _step1_errored(sample_dir: Path) -> bool:
 # is checked as well, so the two together identify the case.
 _STEP1_NO_REFERENCE_EXIT = 3
 
+# The 20 reads one genome needs before the chooser will vote for it
+# (MIN_VOTES in bin/fmdv_choose_reference.py), and the floor used instead of
+# a fraction when a record does not say how many reads were looked at.
+MIN_FMDV_VOTES = 20
+MIN_FMDV_READS_TO_TYPE = 10
+
 
 def _step1_no_reference(sample_dir: Path) -> Optional[Dict[str, Any]]:
     """The chooser's result when the sample failed only because no FMDV
@@ -1269,18 +1286,48 @@ def _step1_no_reference(sample_dir: Path) -> Optional[Dict[str, Any]]:
 
 
 def _step1_no_reference_reason(ref: Dict[str, Any]) -> str:
-    """One line for the Samples list from the chooser's JSON."""
+    """One line for the Samples list from the chooser's JSON.
+
+    Two different things end here and they need different words. A sample with
+    plenty of FMDV reads that no library genome collects is a lineage the
+    library does not hold. A sample with almost no FMDV reads at all is not
+    that: it is a sample with almost no virus in it, and telling its owner to
+    add a library genome sends them after the wrong thing. On a panel
+    measured 18 December 2026 three directly sequenced clinical samples each had
+    nought to two FMDV reads in the 40,000 looked at (and 37 in 3.8 million
+    when the whole file was read); their cultured counterparts typed cleanly.
+    """
     best = 0
     for key in ("top_vp1", "top_genome"):
         rows = ref.get(key) or []
         if rows and isinstance(rows[0], dict):
             best = max(best, int(rows[0].get("reads") or 0))
     scope = ref.get("scope") or "FMDV"
-    fmdv_reads = ref.get("fmdv_reads")
+    # `best` is in there because a genome that collected reads is FMDV in the
+    # sample whatever the panel totals say.
+    evidence = max(int(ref.get("fmdv_reads") or 0), int(ref.get("vp1_reads") or 0), best)
+    looked_at, read = "", 0
+    passes = ref.get("reads_passes") or []
+    if passes and isinstance(passes[-1], dict) and passes[-1].get("reads_read"):
+        read = int(passes[-1]["reads_read"])
+        looked_at = f" of the {read:,} reads looked at"
     where = f"in scope {scope}" if scope != "FMDV" else "in the library"
-    return (f"No FMDV reference could be chosen: no genome {where} collects enough reads "
-            f"(best {best}; {fmdv_reads if fmdv_reads is not None else 0} reads map to any library genome). "
-            "The sample's lineage may have no genome in the library yet; a plain Run retries it.")
+    # Which cause to lead with. A sample where fewer than one read in a
+    # thousand is FMDV has too little virus in it, and no library would have
+    # let it be typed; telling its owner to add a library genome sends them
+    # after the wrong thing, which is what this said before 18 December 2026.
+    # Both causes are named either way, because one run cannot rule the other
+    # out — only their order changes.
+    scarce = (evidence < read / 1000) if read else (evidence < MIN_FMDV_READS_TO_TYPE)
+    cause = ("Almost no FMDV in this sample, which is the sequencing and not the analysis: a run "
+             "that enriches for the virus, such as the P1 amplicon, gives a sample like this far "
+             "more to work with. If the virus is in fact abundant here, its lineage may have no "
+             "genome in the library; a plain Run retries it."
+             if scarce else
+             "The sample's lineage may have no genome in the library yet; a plain Run retries it.")
+    return (f"No FMDV reference could be chosen: {evidence} read{'' if evidence == 1 else 's'}"
+            f"{looked_at} map to FMDV, and no genome {where} collects the "
+            f"{MIN_FMDV_VOTES} needed (best {best}). {cause}")
 
 
 def _step1_input_issue(sample_dir: Path, min_bytes: int) -> Optional[str]:
@@ -8052,6 +8099,26 @@ def _step1_dispatch(
         # one sample at a time, and passed as -t there (see fmdv_choose_lines).
         fmdv_scope = _require_fmdv_scope(payload.fmdv_scope or _project_fmdv_scope(project_dir))
         fmdv_lib = str(fmdv_reflib(cfg))
+        # Nothing can be aligned without the library: every sample's reference
+        # is chosen out of it. Before this the batch started anyway and each
+        # sample died inside the chooser on the missing lineages.json, so a run
+        # of thirteen samples came back as thirteen red Error rows with a
+        # Python traceback behind each one and nothing saying what to do
+        # (SciComp, 18 December 2026). Refuse the whole run instead, once, in
+        # the words the Sequences import already uses for the same cause.
+        if not (Path(fmdv_lib) / "lineages.json").is_file():
+            own = str(cfg.get("fmdv_reflib") or "").strip()
+            searched = [own] if own else [str(p) for p in fmdv_reflib_candidates()]
+            raise HTTPException(status_code=400, detail=(
+                "Nothing was run: the FMDV reference library has not been built on this "
+                "install, and foot-and-mouth disease mode matches every sample against it. "
+                "This is the install, not these samples. Looked in: "
+                + "; ".join(searched)
+                + ". Build it once (about five minutes, it needs the internet), then press "
+                "Run again: `bin/bdtools setup-databases fmdv` on your own computer, or "
+                "`bin/bdtools setup-databases fmdv --shared` on a shared install, which a "
+                "site administrator runs. If it was already built, run the same command "
+                "again — it takes seconds and says whether this program can see it."))
         chooser = str(Path(__file__).resolve().parent.parent.parent / "bin" / "fmdv_choose_reference.py")
         clipper = str(Path(__file__).resolve().parent.parent.parent / "bin" / "fmdv_clip_primers.py")
         # The primer set: project.json fmdv_primers (a file name under

@@ -224,18 +224,39 @@ RUN_ARGS+=(-t "$REF_DIR")
 
 The chooser is competitive minimap2, after NanoFMDV (Shaw et al. 2025):
 
-1. The first 20,000 reads are mapped (`-c --secondary=no`, preset `map-ont`,
-   or `sr` when the mean read length is under 300) to the 79 VP1 sequences.
-   Every primary alignment of at least 100 aligned bases counts, whatever
-   its mapping quality. The in-scope genome whose VP1 collects the most
-   aligned bases is the reference, provided it has at least 20 reads;
-   otherwise the same vote is taken on the complete genomes; otherwise no
-   reference is chosen, the sample is left with exit code 3 and a Samples
-   list entry that says so, and a plain Run tries it again (the fix is on
-   the library side, see "Adding a genome").
+1. The first 20,000 reads of each FASTQ are mapped (`-c --secondary=no`,
+   preset `map-ont`, or `sr` when the mean read length is under 300) to the
+   79 VP1 sequences. Every primary alignment of at least 100 aligned bases
+   counts, whatever its mapping quality. The in-scope genome whose VP1
+   collects the most aligned bases is the reference, provided it has at
+   least 20 reads.
 2. The same reads are mapped to the 79 complete genomes, primary alignments
    with MAPQ 10 or more, for the serotype composition and the identity of
    the reads to the chosen genome.
+3. If no VP1 reached 20 reads, the vote is taken on the complete genomes
+   instead — but **inside the serotype the VP1 reads point to**, however few
+   they are. The complete-genome vote does not know the serotype: the
+   conserved 3' half of the genome splits between serotypes at random, and
+   on an FMD panel measured 18 December 2026 a SAT2 isolate whose capsid had
+   no coverage was sent to a SAT1 reference by 4,702 reads of polymerase
+   while its one VP1 read, and the truth, were SAT2. With no VP1 read at all
+   the complete-genome vote still chooses, so that the sample runs, but
+   `serotype_supported` is false and nothing downstream states a serotype:
+   the Results table, the sample report and the run report all say it was
+   not determined, and the sample is flagged for review.
+4. If neither panel reaches 20 reads, ten times as many reads are read
+   (200,000 per FASTQ) and steps 1 to 3 are tried again. A sample that
+   decides at once pays nothing for this; one that is merely dilute is
+   rescued by it. Mapping is linear in reads and a full pass over 3.8
+   million took ten minutes for 37 FMDV reads, so it stops there rather than
+   buying a better-measured refusal; `--subsample`, which this multiplies,
+   is the knob for a deeper look, and `--no-escalate` turns it off.
+5. If it still cannot decide, no reference is chosen, the sample is left
+   with exit code 3, and the Samples list says how much FMDV was found in
+   how many reads, leading with the likelier cause: almost no virus in the
+   sample (fewer than one read in a thousand is FMDV — better sequencing,
+   such as the P1 amplicon, is what helps) or a lineage the library does not
+   hold (see "Adding a genome"). A plain Run tries it again.
 
 Why the VP1 vote ignores mapping quality: MAPQ says how much better a
 read's best placement is than its second best. A sample whose lineage is 14

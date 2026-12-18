@@ -462,12 +462,24 @@ def build(sample_dir: Path, lib: Path, project: Path) -> Tuple[str, Dict]:
         flags.append(f'<span class="flag review">{esc(typ["note"])}</span>')
     if ref.get("composition_basis") == "undetermined":
         flags.append('<span class="flag note">serotype composition undetermined (too few VP1 reads)</span>')
+    if bool(chosen) and ref.get("serotype_supported") is False:
+        flags.append('<span class="flag review">serotype not determined: no read reached VP1, so the '
+                     'reference was chosen on the conserved part of the genome, which carries no '
+                     'serotype</span>')
 
     def kv(rows_):
         return '<table class="kv">' + "".join(f"<tr><td>{esc(k)}</td><td>{v}</td></tr>" for k, v in rows_) + "</table>"
 
+    # The headline is the call. A reference chosen on the conserved part of
+    # the genome alone does not give one: on a panel measured 18 December
+    # 2026 this line read "SAT1 (reads vote...)" for a SAT2 sample whose
+    # capsid had no coverage. Say the serotype was not determined, and leave
+    # the reference where it belongs, in the block below.
+    serotype_unsupported = bool(chosen) and ref.get("serotype_supported") is False
     call_line = (f"{esc(typ.get('serotype'))} {esc(lineage or 'lineage unassigned')}" if typed
-                 else (f"{esc(chosen.get('serotype'))} (reads vote; VP1 {esc(status)})" if chosen else "no call"))
+                 else ("serotype not determined — no read reached the serotyping region (VP1)"
+                       if serotype_unsupported
+                       else (f"{esc(chosen.get('serotype'))} (reads vote; VP1 {esc(status)})" if chosen else "no call")))
     nearest_line = (f"{esc(best.get('accession'))} {esc(best.get('isolate'))} {esc(best.get('country'))} {esc(best.get('year')) if str(best.get('year')) not in ('0', 'None') else ''}, "
                     f"{pct(typ.get('identity'))} identity over {pct(typ.get('coverage'), 0)} of VP1" if typed else "")
     named_by = (f"lineage named by {esc(tb.get('accession'))} {esc(tb.get('country'))} {esc(tb.get('year')) if str(tb.get('year')) not in ('0', 'None') else ''} at {pct(tb.get('identity'))}"

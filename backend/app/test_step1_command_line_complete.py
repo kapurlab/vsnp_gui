@@ -231,7 +231,7 @@ def test_dispatch_agrees(step1: Path, by_sample: dict) -> None:
         check(reasons.get(name),
               "already completed in a previous run (use Force re-run to re-align)",
               f"{name} is held out as already completed")
-    check(reasons.get("FAILED-01"), "errored in a previous run — use Force re-run to retry",
+    check(reasons.get("FAILED-01"), "it errored in a previous run; tick Force re-run to retry",
           "the failed sample is held out as errored")
 
     to_run, _ = m._step1_dispatch_plan(step1, force_rerun=True)

@@ -6631,8 +6631,15 @@ export default function App() {
       } else if (nInput) {
         why = ": no usable reads";
       }
+      // When the batch has nothing left to align it still runs, and finishes
+      // in about a second having done no work. "Step 1 started" is then the
+      // wrong first word: say that nothing ran (SciComp, 18 December 2026 —
+      // thirteen held-out samples, a 1.2-second batch, and half an hour spent
+      // reading the previous run's tracebacks).
       setStep1SetupMsg(
-        `Step 1 started — ${nSkipped} sample${nSkipped === 1 ? "" : "s"} held out${why}. `
+        (data.dispatched === 0
+          ? `Nothing ran — all ${nSkipped} sample${nSkipped === 1 ? " was" : "s were"} held out${why}. `
+          : `Step 1 started — ${nSkipped} sample${nSkipped === 1 ? "" : "s"} held out${why}. `)
         + `Their folders stay under step1/.`
       );
     }
@@ -10395,7 +10402,7 @@ export default function App() {
                   aria-label="Step 1 samples"
                   items={step1StatusFiltered}
                   itemKey={(s) => s.sample}
-                  isOpen={(s) => Boolean(s.reason)}
+                  isOpen={(s) => Boolean(s.reason || s.held_out)}
                   tallRows={2}
                   estimate={34}
                   resetKey={step1SampleFilter.trim()}
@@ -10413,9 +10420,21 @@ export default function App() {
                       >
                         {s.status.replace("_", " ")}
                       </span>
-                      <span className="sample-name" title={s.reason || ""}>
+                      {/* A sample the last Run passed over says so here. Its
+                          badge and its log are from an earlier run, and
+                          without this line a batch that held everything out —
+                          and so finished in a second having done nothing —
+                          reads as a screenful of fresh failures. */}
+                      <span className="sample-name" title={s.held_out ? `Held out of the last Run: ${s.held_out}` : (s.reason || "")}>
                         {s.sample}
-                        {s.reason ? (
+                        {s.held_out ? (
+                          <span className="muted" style={{ display: "block", fontSize: "0.78em", fontWeight: "normal", whiteSpace: "normal" }}>
+                            <b>Held out of the last Run</b> — {s.held_out}.
+                            {s.status === "error" || s.status === "complete"
+                              ? " The badge and log here are from an earlier run."
+                              : ""}
+                          </span>
+                        ) : s.reason ? (
                           <span className="muted" style={{ display: "block", fontSize: "0.78em", fontWeight: "normal", whiteSpace: "normal" }}>
                             {s.reason}
                           </span>

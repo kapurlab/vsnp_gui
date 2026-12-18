@@ -1244,6 +1244,47 @@ def _step1_is_complete(sample_dir: Path) -> bool:
     return _step1_outputs_complete(*_step1_output_files(_AlignListing(sample_dir)))
 
 
+# What the last Run held out, so the Samples list can say so on the rows
+# themselves. A plain Run skips a sample that ran and failed, and the batch
+# then finishes in a second having done nothing — while the held-out rows
+# still show the earlier run's red Error badge and its log. On SciComp
+# (18 December 2026) that read as thirteen fresh failures: the one-line notice
+# under the Run button said what had happened, but the thirteen rows under it
+# said otherwise, and the rows win. Keyed on the job id, so it describes THAT
+# run and no other.
+_STEP1_HELD_OUT_BASENAME = ".step1_held_out.json"
+
+
+def _step1_write_held_out(step1_dir: Path, job_id: str, skipped: List[Dict[str, Any]]) -> None:
+    """Record the samples this dispatch held out. Never raises: a note on a row
+    is not a reason for a run to fail."""
+    path = step1_dir / _STEP1_HELD_OUT_BASENAME
+    try:
+        if skipped:
+            path.write_text(json.dumps({
+                "job_id": job_id,
+                "samples": {str(s.get("sample")): str(s.get("reason") or "") for s in skipped},
+            }), encoding="utf-8")
+        else:
+            path.unlink(missing_ok=True)
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def _step1_held_out(step1_dir: Path, job_id: str) -> Dict[str, str]:
+    """{sample: why} for the samples the CURRENT run held out, else {}."""
+    if not job_id:
+        return {}
+    try:
+        rec = json.loads((step1_dir / _STEP1_HELD_OUT_BASENAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(rec, dict) or rec.get("job_id") != job_id:
+        return {}
+    samples = rec.get("samples")
+    return {str(k): str(v) for k, v in samples.items()} if isinstance(samples, dict) else {}
+
+
 def _step1_errored(sample_dir: Path) -> bool:
     """True if the sample has a terminal non-zero exit_code sentinel — it ran and
     failed. Used to skip auto-retrying it on a plain Run (Force re-run overrides)."""
@@ -1451,7 +1492,7 @@ def _step1_dispatch_plan(
             # tries it again.
             skipped.append({
                 "sample": p.name,
-                "reason": "errored in a previous run — use Force re-run to retry",
+                "reason": "it errored in a previous run; tick Force re-run to retry",
                 "size_bytes": 0,
             })
             continue
@@ -8003,6 +8044,7 @@ def _dispatch_trim_phase(
         # The GUI follows this job's log, then re-points at the batch when
         # /step1/status starts reporting a different job id.
         "phase": "trim",
+        "dispatched": len(samples),
         "skipped_samples": [],
         "provenance_warning": "",
     }
@@ -8415,16 +8457,28 @@ def _step1_dispatch(
             # already throttles portably via `xargs -P` (see sra.py).
             "pids=()",
             f"SAMPLES=({samples_bash})",
-            "for d in \"${SAMPLES[@]}\"; do",
-            "  while [ \"$(jobs -r -p | wc -l | tr -d ' ')\" -ge \"$MAX_PARALLEL\" ]; do",
-            "    sleep 1",
+            # Both loops are guarded on the array's LENGTH because macOS ships
+            # bash 3.2, where expanding an empty array under `set -u` is an
+            # unbound-variable error, not an empty list. A Run that holds every
+            # sample out dispatches none, and the batch then died on
+            # `"${pids[@]}"` before writing its End line — reported as a failed
+            # job with nothing in the log to say why (18 December 2026). On
+            # bash 4.4 and later, which is what a Linux site runs, the same
+            # batch exits 0, so this never showed there.
+            "if [ ${#SAMPLES[@]} -gt 0 ]; then",
+            "  for d in \"${SAMPLES[@]}\"; do",
+            "    while [ \"$(jobs -r -p | wc -l | tr -d ' ')\" -ge \"$MAX_PARALLEL\" ]; do",
+            "      sleep 1",
+            "    done",
+            "    run_sample \"$d\" &",
+            "    pids+=(\"$!\")",
             "  done",
-            "  run_sample \"$d\" &",
-            "  pids+=(\"$!\")",
-            "done",
-            "for p in \"${pids[@]}\"; do",
-            "  wait \"$p\" || FAIL=1",
-            "done",
+            "fi",
+            "if [ ${#pids[@]} -gt 0 ]; then",
+            "  for p in \"${pids[@]}\"; do",
+            "    wait \"$p\" || FAIL=1",
+            "  done",
+            "fi",
             "OVERALL_END=$(date +%s)",
             "OVERALL_DURATION=$((OVERALL_END-OVERALL_START))",
             "echo \"End: $(date -u +%Y-%m-%dT%H:%M:%SZ)\" >> \"$OVERALL_LOG\"",
@@ -8500,8 +8554,17 @@ def _step1_dispatch(
         s for s in skipped_samples
         if not str(s.get("reason", "")).startswith("already completed")
     ]
+    # The same list on the rows themselves, for as long as this run is the
+    # current one: the notice above the Samples list is dismissable and
+    # scrolls away, and a red row that did not run this time looks exactly
+    # like one that did.
+    _step1_write_held_out(step1_dir, job_id, noteworthy_skips)
     return {
         "job_id": job_id,
+        # How many samples the batch will actually align. Zero means it will
+        # finish in about a second having done nothing, and the GUI says that
+        # rather than "Step 1 started".
+        "dispatched": len(samples),
         "skipped_samples": noteworthy_skips,
         # Non-empty when the batch started WITHOUT a provenance record (T-07
         # dispatch failed). The analysis is unaffected; UI shows it as a note.
@@ -8706,6 +8769,16 @@ def step1_status(project: str):
     # one after another they were minutes on a 9,000-sample project.
     statuses = [e for e in fan_out(_sample_status, sample_entries) if e is not None]
     _step1_status_disk_save(step1_dir, disk_updates, {s.name for s in sample_entries})
+    # Laid on top of the cached rows, from ONE small file, not per sample: a
+    # held-out sample's directory never changed, so its cache entry is right
+    # and must not be invalidated — but the row still has to say that this run
+    # passed it by.
+    held_out = _step1_held_out(step1_dir, job_id)
+    if held_out:
+        for entry in statuses:
+            why = held_out.get(entry.get("sample") or "")
+            if why:
+                entry["held_out"] = why
     # job_id so the GUI can follow the trim -> batch hand-off: the trim job
     # finishes, this starts reporting the batch's id, and the log pane re-points.
     return {

@@ -548,7 +548,15 @@ def build(sample_dir: Path, lib: Path, project: Path) -> Tuple[str, Dict]:
              ("Mapped to the reference", f"{100 - float(str(row.get('Unmapped Percent', '0%')).rstrip('%') or 0):.1f}%" if row.get("Unmapped Percent") else "-"),
              ("Genome covered (≥1 read)", esc(row.get("Genome with Coverage") or "-")),
              ("Genome called (depth ≥10, unambiguous)", pct(cons.get("called_percent"))),
-             ("VP1 called", pct(cons.get("vp1_called_percent"))),
+             # Where the typed VP1 came from. A VP1 built from the reads is
+             # a different measurement from one sliced out of this sample's
+             # genome consensus, and the reader is told which they have.
+             ("VP1 called", pct(cons.get("vp1_called_percent"))
+              + ("" if typ.get("vp1_source") != "reads" else
+                 f" &middot; <span class='small'>typed from a VP1 built from the reads against "
+                 f"{esc((typ.get('vp1_from_reads') or {}).get('target') or 'the nearest published record')}"
+                 f" ({pct(typ.get('vp1_called_percent'))} of it called); the reference-anchored "
+                 f"consensus covered too little of VP1 to use</span>")),
              ("Mixed sites (reads disagree)", esc(row.get("Ambiguous SNPs") or "-")),
              ("SNPs against the lineage reference", esc(row.get("Quality SNPs") or "-"))]
     if qrows:

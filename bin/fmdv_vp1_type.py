@@ -237,8 +237,137 @@ def describe(name: str, meta: Dict[str, Dict[str, str]]) -> Dict[str, str]:
             "host": "", "source": "panel"}
 
 
+READS_SUBSAMPLE = 400000   # reads per FASTQ for the read-built VP1
+READS_MIN_DEPTH = 10       # a base is called only where this many reads agree to show it
+
+
+def _sample_reads(sample_dir: Path) -> List[Path]:
+    """The sample's own FASTQs, R1 (and R2) first, else a single file."""
+    r1 = sorted(sample_dir.glob("*_R1*.fastq.gz")) or sorted(sample_dir.glob("*_1.fastq.gz"))
+    r2 = sorted(sample_dir.glob("*_R2*.fastq.gz")) or sorted(sample_dir.glob("*_2.fastq.gz"))
+    if r1:
+        return [r1[0]] + ([r2[0]] if r2 else [])
+    return sorted(sample_dir.glob("*.fastq.gz"))[:1]
+
+
+def vp1_from_reads(sample_dir: Path, lib: Path, serotype: str, threads: int,
+                   subsample: int = READS_SUBSAMPLE) -> Tuple[Optional[Path], Dict]:
+    """Build this sample's VP1 from its own reads, against the nearest
+    published VP1 record rather than against its lineage reference.
+
+    Why this exists. The VP1 that gets typed is normally sliced out of the
+    reference-anchored consensus, so it can only be read where the sample's
+    reads mapped to the lineage reference — and VP1 is the most variable gene
+    in the genome. Two SAT2 isolates measured 18 December 2026 came back
+    "untyped: VP1 5.3% called" and "33.3% called" against the closest genomes
+    the library holds, which sit 6% and 19% away. The sequence was not
+    missing: mapped instead to a published VP1 record 1% away, the same reads
+    gave 99.8% and 99.2% of the gene, and a de novo assembly of each sample
+    carried the same VP1 at 3,781x and 1,131x. What the library lacked was a
+    genome close enough to call the capsid against, and "untyped" read as "we
+    could not see VP1" and sent its reader after more sequencing.
+
+    So when the consensus route fails, the reads are asked directly: map a
+    subsample to the published VP1 records of the serotype, take the record
+    that collects the most aligned bases, map to that one record, and call
+    the consensus at depth >= 10. Every called base is the sample's own — the
+    reference supplies nothing, uncovered positions stay N — but the record
+    is named in the result, and the call is marked as coming from the reads,
+    because a VP1 built this way is a different measurement from one sliced
+    out of the sample's own genome consensus.
+
+    Returns (fasta or None, record). The record always says what happened.
+    """
+    info: Dict = {"attempted": True, "target": "", "reads_mapped": 0,
+                  "called_percent": None, "subsample": subsample, "why": ""}
+    minimap2, samtools, seqkit = (shutil.which("minimap2"), shutil.which("samtools"),
+                                  shutil.which("seqkit"))
+    if not (minimap2 and samtools and seqkit):
+        info["why"] = "minimap2, samtools and seqkit must be on PATH (all three are in the vsnp3 env)"
+        return None, info
+    reads = _sample_reads(sample_dir)
+    if not reads:
+        info["why"] = "no FASTQ in the sample folder"
+        return None, info
+    sets = []
+    if serotype:
+        one = lib / "vp1_context" / f"{serotype}.fasta"
+        if one.is_file():
+            sets = [one]
+    if not sets:
+        sets = sorted((lib / "vp1_context").glob("*.fasta"))
+    if not sets:
+        info["why"] = f"no VP1 context sets under {lib / 'vp1_context'}"
+        return None, info
+
+    work = sample_dir / "fmdv_vp1_reads"
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        sub = work / "reads.fastq"
+        with open(sub, "w") as fh:
+            for r in reads:
+                subprocess.run([seqkit, "head", "-n", str(subsample), str(r)],
+                               check=True, stdout=fh, stderr=subprocess.DEVNULL)
+        stats = subprocess.run([seqkit, "stats", "-T", str(sub)], check=True,
+                               capture_output=True, text=True).stdout.strip().splitlines()
+        mean_len = float(stats[1].split("\t")[6]) if len(stats) > 1 else 0.0
+        # The same sensitive seed the chooser uses on short reads: a VP1 more
+        # than about 10% away places almost nothing under the sr preset.
+        preset = ["-x", "map-ont", "-k13", "-w5"] if 0 < mean_len < 300 else ["-x", "map-ont"]
+        panel = work / "panel.fasta"
+        with open(panel, "wb") as fh:
+            for s in sets:
+                fh.write(s.read_bytes())
+        # Pass 1: which published record do these reads sit closest to?
+        paf = subprocess.run([minimap2, "-c", "-t", str(threads), *preset, "--secondary=no",
+                              str(panel), str(sub)], capture_output=True, text=True, check=True).stdout
+        bases: Dict[str, int] = {}
+        for line in paf.splitlines():
+            f = line.split("\t")
+            if len(f) < 12 or int(f[9]) < 50:
+                continue
+            bases[f[5]] = bases.get(f[5], 0) + int(f[9])
+        if not bases:
+            info["why"] = "no read reaches any published VP1 of this serotype"
+            return None, info
+        target = max(bases, key=lambda k: bases[k])
+        info["target"] = target
+        # Pass 2: that record alone, so near-identical records do not split
+        # the reads between them and leave every one of them short.
+        one_fa = work / "target.fasta"
+        subprocess.run([seqkit, "grep", "-n", "-p", target, str(panel)],
+                       check=True, stdout=open(one_fa, "wb"), stderr=subprocess.DEVNULL)
+        bam = work / "vp1.bam"
+        sam = subprocess.run([minimap2, "-a", "-t", str(threads), *preset, "--secondary=no",
+                              str(one_fa), str(sub)], capture_output=True, check=True).stdout
+        subprocess.run([samtools, "sort", "-o", str(bam), "-"], input=sam, check=True,
+                       stderr=subprocess.DEVNULL)
+        subprocess.run([samtools, "index", str(bam)], check=True, stderr=subprocess.DEVNULL)
+        counted = subprocess.run([samtools, "view", "-c", "-F", "0x904", str(bam)],
+                                 capture_output=True, text=True, check=True).stdout.strip()
+        info["reads_mapped"] = int(counted or 0)
+        out_fa = sample_dir / f"{sample_dir.name}_VP1_from_reads.fasta"
+        subprocess.run([samtools, "consensus", "-a", "-d", str(READS_MIN_DEPTH),
+                        "-o", str(out_fa), str(bam)], check=True, stderr=subprocess.DEVNULL)
+        seq = "".join(l.strip() for l in out_fa.read_text().splitlines() if not l.startswith(">"))
+        if not seq:
+            info["why"] = "the reads produced no consensus"
+            return None, info
+        called = 100.0 * sum(1 for c in seq if c.upper() != "N") / len(seq)
+        info["called_percent"] = round(called, 1)
+        # Name it for the sample, not for the record it was built against.
+        out_fa.write_text(f">{sample_dir.name}_VP1_from_reads\n"
+                          + "\n".join(seq[i:i + 60] for i in range(0, len(seq), 60)) + "\n")
+        return out_fa, info
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        info["why"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+        return None, info
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def type_sample(sample_dir: Path, lib: Path, db: "Path | List[Path]", meta: Dict[str, Dict[str, str]],
-                blastn: str, threads: int, min_called: float) -> Dict:
+                blastn: str, threads: int, min_called: float, from_reads: bool = True) -> Dict:
     sample = sample_dir.name
     out: Dict = {"sample": sample, "method": "blastn of the VP1 consensus against the GenBank VP1 sets and the panel",
                  "started": time.strftime("%Y-%m-%dT%H:%M:%S"), "status": "", "serotype": "", "topotype": "",
@@ -252,21 +381,51 @@ def type_sample(sample_dir: Path, lib: Path, db: "Path | List[Path]", meta: Dict
         except (OSError, ValueError):
             called = None
     out["vp1_called_percent"] = called
-    if not fa.is_file():
-        out["status"] = "untyped: no VP1 consensus"
-        return out
-    if called is not None and called < min_called:
-        out["status"] = f"untyped: VP1 {called:.1f}% called, below {min_called:.0f}%"
-        return out
+    out["vp1_source"] = "consensus"
     ref = sample_dir / "fmdv_reference.json"
+    chooser_serotype = ""
     if ref.is_file():
         try:
             d = json.loads(ref.read_text())
             c = d.get("chosen") or {}
             out["chooser"] = {"serotype": c.get("serotype"), "lineage": c.get("lineage"), "safe": c.get("safe"),
                               "mixed": bool(d.get("mixed")), "distant": bool(d.get("distant"))}
+            # The serotype to search in: what the capsid said, when it said
+            # anything. Never the chosen genome's serotype on its own — on a
+            # sample with no VP1 reads that is not the sample's serotype (see
+            # fmdv_choose_reference.decide_vote).
+            share = d.get("serotype_share") or {}
+            if d.get("serotype_supported") is not False:
+                chooser_serotype = str(c.get("serotype") or "")
+            elif share:
+                chooser_serotype = max(share, key=lambda k: share[k])
         except (OSError, ValueError):
             pass
+    thin = (not fa.is_file()) or (called is not None and called < min_called)
+    if thin and from_reads:
+        # The consensus could not be read. Ask the reads themselves before
+        # giving up: the gene is often there in full, just not against a
+        # reference this far away.
+        built, how = vp1_from_reads(sample_dir, lib, chooser_serotype, threads)
+        out["vp1_from_reads"] = how
+        if built is not None and (how.get("called_percent") or 0.0) >= min_called:
+            fa = built
+            called = how["called_percent"]
+            out["vp1_called_percent"] = called
+            out["vp1_source"] = "reads"
+            out["method"] = ("blastn of a VP1 built from the sample's own reads (the reference-anchored "
+                             "consensus was too incomplete to use) against the GenBank VP1 sets and the panel")
+            thin = False
+    if thin:
+        if not fa.is_file():
+            out["status"] = "untyped: no VP1 consensus"
+        else:
+            built_pct = (out.get("vp1_from_reads") or {}).get("called_percent")
+            extra = (f"; from the reads it is {built_pct:.1f}%" if isinstance(built_pct, float)
+                     else "")
+            out["status"] = (f"untyped: VP1 {called:.1f}% called, below {min_called:.0f}%{extra}"
+                             if called is not None else "untyped: no VP1 consensus")
+        return out
     hits = blast(blastn, db, fa, threads)
     if not hits:
         out["status"] = "untyped: no blastn hit"
@@ -329,6 +488,9 @@ def main() -> int:
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--min-called", type=float, default=MIN_CALLED)
     ap.add_argument("--force", action="store_true", help="retype samples that already have fmdv_vp1_type.json")
+    ap.add_argument("--no-reads", action="store_true",
+                    help="type only the reference-anchored VP1 consensus; do not fall back to building "
+                         "a VP1 from the sample's own reads when that consensus is too incomplete")
     a = ap.parse_args()
 
     lib = Path(a.lib).expanduser().resolve()
@@ -362,7 +524,8 @@ def main() -> int:
         if target.is_file() and not a.force and a.project:
             continue
         try:
-            res = type_sample(d, lib, db, meta, blastn, a.threads, a.min_called)
+            res = type_sample(d, lib, db, meta, blastn, a.threads, a.min_called,
+                              from_reads=not a.no_reads)
         except subprocess.CalledProcessError as e:
             res = {"sample": d.name, "status": f"untyped: blastn failed ({e.stderr.strip()[:200]})"}
         res["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S")

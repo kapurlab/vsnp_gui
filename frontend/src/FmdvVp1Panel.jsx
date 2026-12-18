@@ -170,7 +170,11 @@ export default function FmdvVp1Panel({ apiBase, project, fmdvInfo, disabled, onI
                       </td>
                       <td>{pct(t?.lineage_identity ?? t?.identity)}</td>
                       <td title={t?.nearest?.isolate || ""}>{t?.status === "typed" ? `${nearest(t)} (${pct(t.identity)})` : "-"}</td>
-                      <td>{pct(t?.vp1_called_percent)}</td>
+                      <td title={t?.vp1_source === "reads"
+                        ? `Built from this sample's own reads against ${t?.vp1_from_reads?.target || "the nearest published VP1"}: the reference-anchored consensus covered too little of VP1 to use. Every called base is the sample's own.`
+                        : "From the sample's own genome consensus, where the reads mapped to its lineage reference."}>
+                        {pct(t?.vp1_called_percent)}{t?.vp1_source === "reads" ? " ✦" : ""}
+                      </td>
                       <td>{typeof t?.agreement?.lineage === "number" ? `${Math.round(t.agreement.lineage * 100)}% of ${t.agreement.n_annotated}` : "-"}</td>
                     </tr>
                   );

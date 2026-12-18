@@ -422,6 +422,11 @@ def _fmdv_flag_qc_rows(rows: list, step1_dir: Path) -> None:
             tj = docs["fmdv_vp1_type.json"] or {}
             best = tj.get("best") or {}
             row["fmdv_vp1_status"] = tj.get("status")
+            # "consensus" (sliced from the sample's own genome consensus) or
+            # "reads" (built from the reads against the nearest published VP1,
+            # because the consensus was too incomplete to read). A different
+            # measurement, so the table and the report say which.
+            row["fmdv_vp1_source"] = tj.get("vp1_source") or ""
             row["fmdv_vp1_serotype"] = tj.get("serotype")
             row["fmdv_topotype"] = tj.get("topotype")
             row["fmdv_vp1_lineage"] = tj.get("lineage")

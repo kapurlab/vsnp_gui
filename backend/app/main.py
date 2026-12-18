@@ -153,6 +153,7 @@ from app import ont_import
 from app import seq_import
 from app import fmdv_tree_progress
 from app import duration
+from app import kraken_charts
 from app import ref_contigs
 from app import igv_annotation
 from app import sample_groups
@@ -12412,8 +12413,26 @@ def kraken_sample_files(project: str, sample: str):
     }
 
 
+@app.get("/api/projects/{project}/kraken/samples/{sample}/charts")
+def kraken_sample_charts(project: str, sample: str):
+    """A sample's Krona charts, newest first, each with the Kraken database
+    that made it (see kraken_charts for how that is known, and when it is not).
+
+    A sample can be run against several databases; the Step 1 Files panel shows
+    one Krona button per database from this list. ``present: false`` when the
+    sample has no Kraken folder."""
+    cfg = load_config()
+    project_dir = _project_dir_for(cfg, project)
+    kraken_dir = project_dir / "kraken"
+    sample_dir = _resolve_kraken_sample_dir(kraken_dir, sample) if kraken_dir.is_dir() else None
+    if not sample_dir:
+        return {"project": project, "sample": sample, "present": False, "charts": []}
+    return {"project": project, "sample": sample, "present": True,
+            "charts": kraken_charts.charts(sample_dir.resolve())}
+
+
 @app.get("/api/projects/{project}/kraken/samples/{sample}/krona")
-def kraken_sample_krona(project: str, sample: str):
+def kraken_sample_krona(project: str, sample: str, chart: Optional[str] = None):
     """Open the interactive Krona chart for a sample's Kraken run.
 
     Resolves the sample's Kraken output dir (same matching rules as
@@ -12421,6 +12440,10 @@ def kraken_sample_krona(project: str, sample: str):
     renders in a browser tab. The Krona graph is produced in every Kraken
     mode, so any sample with a Kraken dir has one. Returns 404 when no run
     exists or the run produced no Krona file (e.g. an interrupted run).
+
+    ``chart`` picks one chart by its path in the sample's folder, as
+    ``kraken_sample_charts`` lists it (one per database); without it, the
+    newest. It is matched against the charts found, never joined to a path.
     """
     cfg = load_config()
     project_dir = _project_dir_for(cfg, project)
@@ -12428,6 +12451,10 @@ def kraken_sample_krona(project: str, sample: str):
     sample_dir = _resolve_kraken_sample_dir(kraken_dir, sample) if kraken_dir.is_dir() else None
     if not sample_dir:
         raise HTTPException(status_code=404, detail="No Kraken run for this sample")
+    if chart:
+        if chart not in kraken_charts.chart_relpaths(sample_dir):
+            raise HTTPException(status_code=404, detail="That Krona chart is not in this sample's Kraken folder")
+        return FileResponse(sample_dir / chart, media_type="text/html")
     # The newest: a sample run again (after a stop, or with another database)
     # keeps the earlier run's chart beside it.
     krona = max(
@@ -13109,6 +13136,14 @@ def kraken_run(project: str, payload: KrakenRunRequest):
             )
     made_run_dir = not run_dir.exists()
     run_dir.mkdir(parents=True, exist_ok=True)
+    # The charts already here, so the run's end can name the database of the
+    # one it adds (a chart's name carries only its time). A database known now
+    # only from the kraken log this run will replace is written down first.
+    try:
+        kraken_charts.keep_known(run_dir)
+    except OSError:
+        logger.warning("Kraken run: could not record earlier charts' databases in %s", run_dir, exc_info=True)
+    charts_before = kraken_charts.chart_relpaths(run_dir)
 
     rt = _resolve_kraken_runtime()
     if not rt["python"]:
@@ -13184,7 +13219,14 @@ def kraken_run(project: str, payload: KrakenRunRequest):
     def _on_kraken_done(jid, exit_code, started, finished,
                         _run_dir=run_dir, _dl=download_dir,
                         _prefix=output_prefix, _kraken_only=kraken_only,
-                        _made_run_dir=made_run_dir):
+                        _made_run_dir=made_run_dir, _before=charts_before,
+                        _db=kraken_db, _mode=mode, _taxon=taxon):
+        # Whatever the end (a full run that failed at BLAST still made its
+        # chart), say which database the chart this run added came from.
+        try:
+            kraken_charts.record_new_charts(_run_dir, _before, _db, _mode, _taxon)
+        except OSError:
+            logger.warning("Kraken run: could not record the chart's database in %s", _run_dir, exc_info=True)
         job = job_manager.get_job(jid) or {}
         if job.get("status") == "cancelled":
             if _made_run_dir:
@@ -13199,6 +13241,13 @@ def kraken_run(project: str, payload: KrakenRunRequest):
                 len(imported), _dl, ", ".join(imported),
             )
 
+    # The command, and when it started, beside the results: the run's
+    # provenance, and how a chart is matched to its database if this backend
+    # is gone before the run ends (kraken_charts).
+    try:
+        kraken_charts.log_run_start(run_dir, project, sample, label, command)
+    except OSError:
+        logger.warning("Kraken run: could not log the command in %s", run_dir, exc_info=True)
     job_id = job_manager.start_job(
         name="kraken",
         command=command,

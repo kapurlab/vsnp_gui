@@ -22,6 +22,7 @@ import RefEntryList from "./RefEntryList.jsx";
 import TargetNamePicker, { useTargetNames } from "./TargetNames.jsx";
 import KrakenDbPicker, { useKrakenDatabases } from "./KrakenDatabases.jsx";
 import KrakenRunStack from "./KrakenRunStack.jsx";
+import KronaCharts from "./KronaCharts.jsx";
 import FmdvScopePicker from "./FmdvScopePicker.jsx";
 import FmdvVp1Panel from "./FmdvVp1Panel.jsx";
 import FmdvVp1Results from "./FmdvVp1Results.jsx";
@@ -1043,6 +1044,9 @@ export default function App() {
   // tell which samples already have a Kraken run (and so a Krona graph to open)
   // without a per-row request. Populated by loadProjectKrakenDirs().
   const [krakenDirsByProject, setKrakenDirsByProject] = useState({});
+  // Counts Kraken runs that ended, so an open Files panel reads its Krona
+  // charts again: a run with another database adds a button (KronaCharts).
+  const [krakenChartsTick, setKrakenChartsTick] = useState(0);
   const [qcLoading, setQcLoading] = useState(false);
   const [qcError, setQcError] = useState("");
   const [qcScan, setQcScan] = useState(null);                     // {done,total} while the server-side stats scan runs
@@ -5950,12 +5954,11 @@ export default function App() {
     return !!krakenDirForSample(krakenDirsByProject[project], sample);
   }
 
-  // Inline-open URL for a sample's Krona chart. The kraken dir name (not the
+  // The name a sample's Kraken folder goes by. The kraken dir name (not the
   // step1 sample name) is what the backend resolves against, so pass the
   // matched dir when we have it; the backend matches either direction anyway.
-  function kronaHref(project, sample) {
-    const dir = krakenDirForSample(krakenDirsByProject[project], sample) || sample;
-    return `${API_BASE}/api/projects/${encodeURIComponent(project)}/kraken/samples/${encodeURIComponent(dir)}/krona`;
+  function krakenDirFor(project, sample) {
+    return krakenDirForSample(krakenDirsByProject[project], sample) || sample;
   }
 
   // Copy a server path to the clipboard (parsed-read fastqs → paste into the
@@ -7557,6 +7560,8 @@ export default function App() {
     // Which samples have Kraken results, for the Step 1 rows' "Krona" buttons: a
     // run that worked adds one, and one stopped early takes its folder away.
     if (status !== "failed") loadProjectKrakenDirs(project);
+    // A full run that failed after Kraken still made its chart.
+    setKrakenChartsTick((n) => n + 1);
     if (status === "succeeded") {
       // The backend auto-imports the parsed-read fastqs into the project's
       // inputs (download/) on success; refresh the Inputs pane so they
@@ -10819,6 +10824,17 @@ export default function App() {
                                 <div className="cell-inline">
                                   <span>{row._sample || row.sample || "-"}</span>
                                   {editInfo?.edited ? <span className="badge edited">Edited</span> : null}
+                                  {sampleKey(row) && hasKrakenRun(selectedProject, sampleKey(row)) ? (
+                                    <button
+                                      type="button"
+                                      className="badge kraken"
+                                      data-testid="kraken-ran"
+                                      title="Kraken has been run on this sample. Click to open its Files, where there is one Krona button for each Kraken database it was run against."
+                                      onClick={() => setOpenStep1FilesRow(sampleKey(row))}
+                                    >
+                                      ✓ Kraken
+                                    </button>
+                                  ) : null}
                                   {level !== "pass" && row.read_type !== "sequence" && selectedProject && sampleKey(row) ? (
                                     <button
                                       className="ghost"
@@ -10894,15 +10910,13 @@ export default function App() {
                                       </>);
                                     })() : null}
                                     {sampleKey(row) && hasKrakenRun(selectedProject, sampleKey(row)) ? (
-                                      <a
-                                        className="ghost action"
-                                        href={kronaHref(selectedProject, sampleKey(row))}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        title="Open the interactive Krona chart from this sample's Kraken run"
-                                      >
-                                        📊 Krona
-                                      </a>
+                                      <KronaCharts
+                                        apiBase={API_BASE}
+                                        project={selectedProject}
+                                        sample={krakenDirFor(selectedProject, sampleKey(row))}
+                                        open={openStep1FilesRow === sampleKey(row)}
+                                        refreshKey={krakenChartsTick}
+                                      />
                                     ) : null}
                                     {sampleKey(row) ? (
                                       <button
@@ -11107,6 +11121,17 @@ export default function App() {
                               <div className="cell-inline">
                                 <span>{sampleName}</span>
                                 {isEdited ? <span className="badge edited">Edited</span> : null}
+                                {row._project && (row._sample || row.sample) && hasKrakenRun(row._project, row._sample || row.sample) ? (
+                                  <button
+                                    type="button"
+                                    className="badge kraken"
+                                    data-testid="kraken-ran"
+                                    title="Kraken has been run on this sample. Click to open its Files, where there is one Krona button for each Kraken database it was run against."
+                                    onClick={() => setOpenStep1FilesRow(sampleKey(row))}
+                                  >
+                                    ✓ Kraken
+                                  </button>
+                                ) : null}
                                 {level !== "pass" && row.read_type !== "sequence" && row._project && (row._sample || row.sample) ? (
                                     <button
                                       className="ghost"
@@ -11170,15 +11195,13 @@ export default function App() {
                                   ) : null}
                                   {row._project && (row._sample || row.sample) ? <button onClick={() => viewStep1Stats(row._project, row._sample || row.sample)}>Stats</button> : null}
                                   {row._project && (row._sample || row.sample) && hasKrakenRun(row._project, row._sample || row.sample) ? (
-                                    <a
-                                      className="ghost action"
-                                      href={kronaHref(row._project, row._sample || row.sample)}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      title="Open the interactive Krona chart from this sample's Kraken run"
-                                    >
-                                      📊 Krona
-                                    </a>
+                                    <KronaCharts
+                                      apiBase={API_BASE}
+                                      project={row._project}
+                                      sample={krakenDirFor(row._project, row._sample || row.sample)}
+                                      open={openStep1FilesRow === sampleKey(row)}
+                                      refreshKey={krakenChartsTick}
+                                    />
                                   ) : null}
                                   {row._project && (row._sample || row.sample) ? (
                                     <button
@@ -11516,12 +11539,15 @@ export default function App() {
               {krakenModal.status === "succeeded" ? (
                 <div className="note" style={{ marginTop: 8 }}>
                   {krakenModal.mode === "kraken_only"
-                    ? <>Expand this sample in the Projects list to open the Krona graph.</>
+                    ? <>Open <b>Files</b> on this sample's row in Step 1 (it now shows <b>✓ Kraken</b>) to open
+                       the Krona graph. There is one Krona button for each Kraken database the sample was run against,
+                       named for the database.</>
                     : <>The cleaned reads were <strong>added to this project</strong> as a new sample
                        (listed under <b>Ready to run</b> in Inputs). To align them: in <b>Step 1</b>, click{" "}
                        <b>Grab ready-to-run samples</b>, then <b>Run</b>. Samples already Complete are
-                       skipped, so only the new one is aligned. Expand this sample in the Projects list
-                       to open the Krona graph and other outputs.</>}
+                       skipped, so only the new one is aligned. The Krona graph is under <b>Files</b> on
+                       this sample's row in Step 1, named for its Kraken database; expand the sample in the
+                       Projects list for the other outputs.</>}
                 </div>
               ) : null}
 

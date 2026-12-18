@@ -2729,3 +2729,39 @@ button.vp1-tab.active span { color: var(--accent-text); opacity: 0.88; }
 .kraken-chip .pulse-dot { flex: none; align-self: center; }
 .kraken-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .kraken-chip.is-failed { border-color: var(--danger); color: var(--danger); }
+
+/* "Kraken was run on this sample", beside the sample name in the Step 1 and
+   post-hoc tables. A button: it opens the row's Files, where its Krona charts
+   are, one per Kraken database. Quiet info colours in both themes. */
+button.badge.kraken {
+  background: var(--badge-info-bg);
+  color: var(--badge-info-fg);
+  border-color: transparent;
+  text-transform: none;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 1px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+button.badge.kraken:hover:not(:disabled) {
+  transform: none;
+  box-shadow: 0 0 0 1px var(--badge-info-fg);
+}
+/* One Krona button per Kraken database: the name on a second, smaller line,
+   so a long database name wraps inside the button instead of widening the
+   Files column. */
+.inline-files a.krona-db {
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.25;
+  max-width: 16em;
+}
+.inline-files a.krona-db .krona-db-name {
+  font-size: 10.5px;
+  font-weight: 500;
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+.inline-files .krona-none { font-size: 11px; align-self: center; }

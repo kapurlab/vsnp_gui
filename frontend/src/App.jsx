@@ -1633,6 +1633,33 @@ export default function App() {
   // reference it aligned to. A vSNP v1 row records none under that name, but
   // v1 wrote its stats workbook only after the BAM, so every v1 row has one.
   const hasAlignment = (row) => Boolean(row?.Reference) || row?._stats_format === "vSNP v1";
+
+  // A sample whose Step 1 run stopped with an error writes no stats workbook,
+  // so the scan made no row for it and it left Results altogether — the table
+  // where a sample's Kraken buttons are, and Kraken is what such a sample
+  // usually needs next: what is in it? Its row comes from the Samples list's
+  // own status (nothing more read from disk), says it has no results and why,
+  // and offers Kraken. Rows only for the project that status was loaded for.
+  const step1ErrorRows = useMemo(() => {
+    if (!selectedProject || step1StatusFor !== selectedProject) return [];
+    const have = new Set(qcRows.map((r) => sampleKey(r)));
+    return step1Status
+      .filter((s) => s && s.status === "error" && s.sample && !have.has(s.sample))
+      .map((s) => {
+        const why = s.reason || "Failed during Step 1 — open View log in Samples for the error.";
+        return {
+          sample: s.sample,
+          _step1_error: why,
+          _run_date: s.run_date || "",
+          _qc_verdict: { level: "error", reasons: [why] },
+        };
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qcRows, step1Status, step1StatusFor, selectedProject]);
+  const allQcRows = useMemo(
+    () => (step1ErrorRows.length ? [...qcRows, ...step1ErrorRows] : qcRows),
+    [qcRows, step1ErrorRows]
+  );
   // Run date as YYYY-MM-DD. _run_date is the backend's authoritative run
   // timestamp (run_metadata.json started_at, falling back to the stats date /
   // filename / mtime). Both ISO (2026-05-16T..) and filename (2026-05-16_09..)
@@ -1669,7 +1696,7 @@ export default function App() {
     const q = qcFilter.trim().toLowerCase();
     const ds = qcDateStart;
     const de = qcDateEnd;
-    return qcRows
+    return allQcRows
       .filter((r) => !showFlaggedOnly || isFlagged(r))
       .filter((r) => !q || nameMatches(r._sample || r.sample || "", q))
       .filter((r) => {
@@ -1693,13 +1720,13 @@ export default function App() {
   const _visibleQcRows = useMemo(
     computeVisibleQcRows,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [qcRows, showFlaggedOnly, qcFilter, qcDateStart, qcDateEnd, projectNameAliases]
+    [allQcRows, showFlaggedOnly, qcFilter, qcDateStart, qcDateEnd, projectNameAliases]
   );
 
   /* Step 1 Results column sorting. null key = the order the scanner returned,
      which is the sensible default; a header click takes over, and a third
      click gives that default back. */
-  const QC_LEVEL_RANK = { fail: 0, review: 1, pass: 2, na: 3 };
+  const QC_LEVEL_RANK = { error: -1, fail: 0, review: 1, pass: 2, na: 3 };
   function qcSortValue(row, key) {
     switch (key) {
       case "qc": return QC_LEVEL_RANK[qcLevel(row)] ?? 9;
@@ -1764,8 +1791,10 @@ export default function App() {
   const posthocColWidths = useColumnWidths("step1-posthoc");
 
   // Aggregate state for the header "exclude all in current view" checkbox.
+  // A row from a run that stopped with an error has no VCF for Step 2 to
+  // leave out, so it has no Exclude box and the header box passes it by.
   function excludeAllState() {
-    const vis = visibleQcRows;
+    const vis = visibleQcRows.filter((r) => !r._step1_error);
     const total = vis.length;
     const on = vis.reduce((n, r) => n + (excluded[excludeKey(r)] ? 1 : 0), 0);
     return { total, on, checked: total > 0 && on === total, indeterminate: on > 0 && on < total };
@@ -1806,7 +1835,7 @@ export default function App() {
   // active flagged/name/date filters). Reuses the same debounced save as the
   // per-row toggle so a bulk change still POSTs once.
   function toggleExcludeAllVisible(checked) {
-    const vis = visibleQcRows;
+    const vis = visibleQcRows.filter((r) => !r._step1_error);
     setExcluded((prev) => {
       const next = { ...prev };
       vis.forEach((row) => { next[excludeKey(row)] = checked; });
@@ -4694,7 +4723,9 @@ export default function App() {
         </span>
         {reasons.length > 0 ? (
           <span className="qc-reason" title={reasons.join("\n")}>
-            {summarizeQcReason(reasons[0])}
+            {/* An error's reason is a paragraph (the Samples list shows it
+                whole); here only its first clause, the rest on hover. */}
+            {level === "error" ? reasons[0].split(/[:.—]/)[0].trim() : summarizeQcReason(reasons[0])}
             {reasons.length > 1 ? <span className="qc-reason-more"> +{reasons.length - 1}</span> : null}
           </span>
         ) : null}
@@ -10696,10 +10727,15 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="note">
-                    {qcRows.length
-                      ? (qcDateStart || qcDateEnd || qcFilter.trim() || showFlaggedOnly
-                          ? `Showing ${visibleQcRows.length} of ${qcRows.length} sample(s) for ${selectedProject}.`
-                          : `Loaded ${qcRows.length} sample(s) for ${selectedProject}.`)
+                    {allQcRows.length
+                      ? <>
+                          {qcDateStart || qcDateEnd || qcFilter.trim() || showFlaggedOnly
+                            ? `Showing ${visibleQcRows.length} of ${allQcRows.length} sample(s) for ${selectedProject}.`
+                            : `Loaded ${allQcRows.length} sample(s) for ${selectedProject}.`}
+                          {step1ErrorRows.length
+                            ? ` ${step1ErrorRows.length} of them stopped with an error in Step 1 and have no results; their rows say why and offer Kraken.`
+                            : null}
+                        </>
                       : qcLoading
                         ? <>Loading Step 1 results for {selectedProject}… <Elapsed /></>
                         : "No stats loaded yet."}
@@ -10771,7 +10807,7 @@ export default function App() {
                               type="checkbox"
                               ref={(el) => { if (el) el.indeterminate = excludeAllInfo.indeterminate; }}
                               checked={excludeAllInfo.checked}
-                              disabled={!visibleQcRows.length}
+                              disabled={!excludeAllInfo.total}
                               onChange={(e) => toggleExcludeAllVisible(e.target.checked)}
                               title="Select / deselect Exclude for all samples in the current view"
                             />
@@ -10835,14 +10871,16 @@ export default function App() {
                           const editInfo = step1Edits[key];
                           const level = qcLevel(row);
                           return (
-                            <tr key={row._file} className={`qc-row qc-${level}`}>
+                            <tr key={row._file || `step1-error:${key}`} className={`qc-row qc-${level}`}>
                               <td>
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(excluded[excludeKey(row)])}
-                                  onChange={(e) => toggleExcluded(row, e.target.checked)}
-                                  title="Exclude: leave this sample out of Step 2. The tick saves by itself; the next Step 2 run leaves the sample out."
-                                />
+                                {row._step1_error ? null : (
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(excluded[excludeKey(row)])}
+                                    onChange={(e) => toggleExcluded(row, e.target.checked)}
+                                    title="Exclude: leave this sample out of Step 2. The tick saves by itself; the next Step 2 run leaves the sample out."
+                                  />
+                                )}
                               </td>
                               <td><QcChip row={row} /></td>
                               <td>
@@ -10860,7 +10898,18 @@ export default function App() {
                                       ✓ Kraken
                                     </button>
                                   ) : null}
-                                  {level !== "pass" && row.read_type !== "sequence" && selectedProject && sampleKey(row) ? (
+                                  {row._step1_error && selectedProject ? (
+                                    <button
+                                      className="ghost"
+                                      style={{ fontSize: "11px", padding: "1px 7px" }}
+                                      data-testid="kraken-error-row"
+                                      title="Step 1 stopped on this sample, so there is nothing else to show for it. Kraken classifies its reads to say what is in it; the window also offers full identification and read clean-up."
+                                      onClick={() => openKrakenModal(selectedProject, key, "kraken_only")}
+                                    >
+                                      Kraken ID…
+                                    </button>
+                                  ) : null}
+                                  {level !== "pass" && !row._step1_error && row.read_type !== "sequence" && selectedProject && sampleKey(row) ? (
                                     <button
                                       className="ghost"
                                       style={{ fontSize: "11px", padding: "1px 7px" }}
@@ -10902,6 +10951,7 @@ export default function App() {
                                         IGV can only error. There are TWO of
                                         these panels and the first fix patched
                                         only the other one. */}
+                                    {row._step1_error ? null : (<>
                                     <button
                                       onClick={() => openSampleInIgv(selectedProject, sampleKey(row))}
                                       disabled={!sampleKey(row) || !hasAlignment(row)}
@@ -10923,6 +10973,7 @@ export default function App() {
                                     {sampleKey(row) ? (
                                       <button onClick={() => viewStep1Stats(selectedProject, sampleKey(row))}>Stats</button>
                                     ) : null}
+                                    </>)}
                                     {fmdvOn && sampleKey(row) && row._file && row.read_type !== "sequence" ? (() => {
                                       // An imported sequence has no report yet
                                       // (the report scripts take folders with a
@@ -11050,7 +11101,7 @@ export default function App() {
                     <button className="ghost" onClick={() => setQcRenderCap(visibleQcRows.length)}>Show all</button>
                   </div>
                 ) : null}
-                {qcRows.length > 8 ? <div className="scroll-note">Scroll for more samples.</div> : null}
+                {allQcRows.length > 8 ? <div className="scroll-note">Scroll for more samples.</div> : null}
               </>
             ) : (
               <>

@@ -8784,6 +8784,15 @@ def step1_status(project: str):
             why = held_out.get(entry.get("sample") or "")
             if why:
                 entry["held_out"] = why
+    # A sample whose run stopped with an error writes no stats workbook, so the
+    # Results table makes its row from this entry, and needs a date for it.
+    # The folder's last change is when the run ended, and it is already in the
+    # listing: nothing more is read.
+    for entry in statuses:
+        if entry.get("status") == "error":
+            mtime_ns = dir_mtimes.get(entry.get("sample") or "")
+            if mtime_ns:
+                entry["run_date"] = _dt.fromtimestamp(mtime_ns / 1e9).isoformat(timespec="seconds")
     # job_id so the GUI can follow the trim -> batch hand-off: the trim job
     # finishes, this starts reporting the batch's id, and the log pane re-points.
     return {

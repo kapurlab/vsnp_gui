@@ -769,7 +769,9 @@ label {
   color: #92400e;
   border-color: #fde68a;
 }
-.qc-badge-fail {
+/* error: Step 1 stopped on the sample, so there are no figures to judge. */
+.qc-badge-fail,
+.qc-badge-error {
   background: #fef2f2;
   color: #991b1b;
   border-color: #fecaca;
@@ -784,7 +786,8 @@ label {
 .qc-row.qc-review td {
   background: #fffdf6;
 }
-.qc-row.qc-fail td {
+.qc-row.qc-fail td,
+.qc-row.qc-error td {
   background: #fef7f7;
 }
 
@@ -1970,13 +1973,13 @@ html[data-theme="dark"] .modal,html[data-theme="dark"] .modal > div,html[data-th
 html[data-theme="dark"] .badge.not_started { background:#27343d;color:#c7d0d5; }
 html[data-theme="dark"] .badge.running,html[data-theme="dark"] .note.warning { background:#352818;color:#efca8d; }
 html[data-theme="dark"] .badge.complete,html[data-theme="dark"] .qc-badge-pass { background:#183728;color:#9ed9ad; }
-html[data-theme="dark"] .badge.error,html[data-theme="dark"] .qc-badge-fail { background:#39241e;color:#f0b39d; }
+html[data-theme="dark"] .badge.error,html[data-theme="dark"] .qc-badge-fail,html[data-theme="dark"] .qc-badge-error { background:#39241e;color:#f0b39d; }
 html[data-theme="dark"] .badge.edited { background:#17364a;color:#9ed8fa; }
 html[data-theme="dark"] .badge.misfit { background:transparent;color:#7c8b95; }
 html[data-theme="dark"] .badge.sequence, html[data-theme="dark"] .qc-badge-na { background:#3a2a1a;color:#e8c39a; }
 html[data-theme="dark"] .qc-badge-review { background:#352818;color:#efca8d; }
 html[data-theme="dark"] .qc-row.qc-review td { background:#2d271b; }
-html[data-theme="dark"] .qc-row.qc-fail td { background:#302020; }
+html[data-theme="dark"] .qc-row.qc-fail td,html[data-theme="dark"] .qc-row.qc-error td { background:#302020; }
 html[data-theme="dark"] .qc-criteria summary,html[data-theme="dark"] .qc-criteria code { background:#1b2730;color:var(--text);border-color:var(--border); }
 html[data-theme="dark"] .qc-criteria summary:hover { background:#263640; }
 html[data-theme="dark"] .ref-editor-card,html[data-theme="dark"] .step2-options-panel { background:var(--panel-2);border-color:var(--border); }

@@ -133,6 +133,23 @@ else
   say "3/4 GenBank VP1 context sets: present"
 fi
 
+# ---- 3b. curated accession lists shipped with the tool -------------------------
+# NanoFMDV's collection is a snapshot, and a thin one for recent years: at the
+# 18 December 2026 build it held two SAT2 VP1 records from 2020 or later. The
+# lists under deploy/fmdv_curated/ are accessions a reference laboratory keeps,
+# with the metadata it keeps for them; they are fetched from GenBank and added
+# to the context sets, so a recent field sample gets a recent nearest relative.
+# Idempotent and additive — an accession already in the library is skipped —
+# so this runs on every build, and on an existing library on its own.
+CURATED="${HERE}/../deploy/fmdv_curated"
+if [[ -d "${CURATED}" ]] && compgen -G "${CURATED}/*.tsv" > /dev/null; then
+  say "3b/4 curated GenBank accessions"
+  "${PY}" "${HERE}/fmdv_curated.py" --lib "${LIB}" --list "${CURATED}" --threads "${THREADS}" \
+    || say "3b/4 curated GenBank accessions: could not be added (the library is usable without them)"
+else
+  say "3b/4 curated GenBank accessions: none shipped"
+fi
+
 # ---- the typing database, made now ----------------------------------------------
 # VP1 typing searches one BLAST database of every set above. The GUI builds it
 # the first time a sample is typed, inside the library, which on a site library

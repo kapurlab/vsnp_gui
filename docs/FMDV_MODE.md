@@ -888,6 +888,64 @@ bucket), every other topotype keeps two for orientation (`--context typed`,
 the default; `--context all` is the old behaviour). The O tree for three
 samples went from 631 context sequences to 407.
 
+## Curated GenBank accessions
+
+NanoFMDV's collection is a snapshot, and a thin one for recent years. Counted
+on the 18 December 2026 build:
+
+| Set | Records | With a topotype | From 2020 or later |
+|---|---|---|---|
+| O | 4,930 | 76% | 122 |
+| SAT2 | 557 | 89% | **2** |
+| SAT1 | 394 | 90% | 1 |
+| A | 2,247 | 80% | 14 |
+
+Two SAT2 records from this decade. A sample from a recent outbreak therefore
+got its nearest published relative from the 1990s, and the line a report
+prints — "closest published sequence: KEN/11/60, Kenya, 1960" — was true and
+useless.
+
+`bin/fmdv_curated.py` adds a reference laboratory's own accession list to the
+context sets. Each record is fetched from GenBank, its VP1 cut out by the same
+rule `fmdv_vp1_context.py` uses, and written into its serotype's set with the
+laboratory's metadata beside it. From then on it is in the typing database, in
+the neighbour tables and in the VP1 trees, under its own accession with its
+own country, year and isolate.
+
+    bin/fmdv_curated.py --lib ~/fmdv_refs --list deploy/fmdv_curated
+    bin/fmdv_curated.py --lib ~/fmdv_refs --list sheet.xlsx --serotype SAT2
+
+The lists under `deploy/fmdv_curated/` ship with the tool and are applied by
+`fmdv_library_build.sh` (stage 3b), so a fresh library has them; the same
+command adds them to a library that already exists, which is how a site gets
+them without a rebuild. It is idempotent and additive — an accession already
+in a context set or in the 79-genome panel is skipped — so a list can be
+re-applied as it grows.
+
+A list is a TSV with a header, or a spreadsheet in the shape laboratories
+send:
+
+    accession  serotype  topotype  country  year  host  isolate
+
+**Public records only.** A row whose first column is not a GenBank accession
+is left out and named in the summary. Curated lists arrive with laboratory
+identifiers in them; those belong to the laboratory, not in a reference
+database that ships to other sites.
+
+**Nothing is inferred.** A list with no topotype column produces records with
+no topotype. Such a record can be the nearest relative but cannot name a
+lineage: the lineage comes from the nearest ANNOTATED record within
+`NEAR_BEST` of the best hit, and an unannotated nearer one is reported beside
+it. Measured on 320 held-out records before and after adding the two shipped
+lists, broad topotype accuracy was unchanged at 98.1% and the median agreement
+figure stayed at 1.00, so the records cost nothing in lineage calling — but a
+list that carries topotypes is worth more than one that does not, and that
+column is the thing to ask a laboratory for.
+
+The two lists shipped with this release took SAT2 from 2 records since 2020 to
+56, and put fifteen 2020-23 isolates from Turkey, Jordan, Iraq, Ethiopia and
+Namibia into the SAT2 tree's context.
+
 ## The VP1 tree
 
 VP1 is the unit of FMDV epidemiology. Serotypes, topotypes and lineages are

@@ -173,9 +173,12 @@ def fetch(accessions: List[str], cache: Path, email: str = "") -> Dict[str, str]
     for acc in accessions:
         hit = cache / f"{acc}.fasta"
         if hit.is_file():
-            recs = C.read_records(hit)
-            if recs:
-                out[acc] = recs[0][1]
+            # read_records yields; take the first record rather than indexing
+            # a generator (which is how the SECOND run of a build failed, the
+            # first having filled the cache).
+            first = next(iter(C.read_records(hit)), None)
+            if first and first[1]:
+                out[acc] = first[1]
                 continue
         missing.append(acc)
     for i in range(0, len(missing), BATCH):

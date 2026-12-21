@@ -149,6 +149,40 @@ def _sanitized_sample_and_name(filename: str, keep_run_position: bool = False) -
     return safe, safe + filename[len(matched):]
 
 
+def _run_position_kept(names: List[str]) -> List[str]:
+    """The samples (full names, tail kept) whose run position must stay in the
+    name, because dropping it would give two of them one name. A run delivered
+    twice under two sample sheets — <id>_S1_L001 beside <id>-002_S1_L001, and
+    <id>_S2 beside <id>-005_S2 (18 December 2026) — has six files that would
+    all become "<id>", and merging six libraries into one folder is worse than
+    an ugly name."""
+    shortened: Dict[str, List[str]] = {}
+    for name in names:
+        full = _sanitized_sample_and_name(name, keep_run_position=True)[0]
+        short = _sanitized_sample_and_name(name)[0]
+        fulls = shortened.setdefault(short, [])
+        if full not in fulls:
+            fulls.append(full)
+    return sorted({f for fulls in shortened.values() if len(fulls) > 1 for f in fulls})
+
+
+def sample_names(names: List[str]) -> Dict[str, str]:
+    """The sample name Grab gives each FASTQ, from the names of every FASTQ in
+    download/ (the run-position rule depends on all of them, not on one).
+
+    The Inputs pane's "Ready to run" list takes its names from here, so the
+    list and the Step 1 folders cannot disagree about how many samples there
+    are. It used to apply only the first half of the rule, and listed the six
+    run-position samples above as one row of twelve files."""
+    keep_tail = set(_run_position_kept(names))
+    named: Dict[str, str] = {}
+    for name in names:
+        full = _sanitized_sample_and_name(name, keep_run_position=True)[0]
+        named[name] = _sanitized_sample_and_name(
+            name, keep_run_position=full in keep_tail)[0]
+    return named
+
+
 def group_key(filename: str) -> str:
     """Key that R1 and R2 of the same library share (the name minus the read
     marker). A file with no marker at all — an ONT run, a single-end dump — is
@@ -608,20 +642,10 @@ def stage(download_dir: Path, step1_dir: Path) -> Dict[str, object]:
     renamed = 0
     resolved: List[Tuple[str, Path]] = []
     # Dropping the Illumina run position (_S7_L001) is safe only while it is
-    # not the only thing telling two samples apart. A run delivered twice under
-    # two sample sheets — <id>_S1_L001 beside <id>-002_S1_L001, and <id>_S2
-    # beside <id>-005_S2 (18 December 2026) — has six files that would all
-    # become "<id>", and merging six libraries into one folder is worse than an
-    # ugly name. So the tail is kept, for those samples only, when shortening
-    # would make two of them share a name.
-    shortened: Dict[str, List[str]] = {}
-    for path in fastqs:
-        full = _sanitized_sample_and_name(path.name, keep_run_position=True)[0]
-        short = _sanitized_sample_and_name(path.name)[0]
-        shortened.setdefault(short, [])
-        if full not in shortened[short]:
-            shortened[short].append(full)
-    keep_tail = {f for short, fulls in shortened.items() if len(fulls) > 1 for f in fulls}
+    # not the only thing telling two samples apart; where it is, the tail is
+    # kept for those samples only (_run_position_kept). sample_names applies
+    # the same rule for the Inputs list.
+    keep_tail = set(_run_position_kept([p.name for p in fastqs]))
     for full in sorted(keep_tail):
         _log(f"[WARN] {full}: keeping the run position in the name — without it "
              f"this sample and another would share one name")

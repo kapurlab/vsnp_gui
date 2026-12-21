@@ -6449,8 +6449,16 @@ def project_link_local(project: str, payload: LinkLocalRequest):
             status_code=400, detail=f"Input path not found: {missing[0]}"
         )
 
+    # What download/ held before this link, so the message can say the new
+    # files joined it. A second folder linked after a first one read as if it
+    # had replaced it (SciComp, 21 December 2026): the message counted only
+    # the files just linked, and the list below it counts samples, not files.
+    before = [p.name for p in download_dir.iterdir()
+              if p.name.lower().endswith(_FASTQ_SUFFIXES)] if download_dir.is_dir() else []
+
     count = 0
     already: List[str] = []
+    added: List[str] = []
     for f in sorted(set(candidates)):
         target = download_dir / f.name
         # is_symlink() as well as exists(): a dangling symlink (source moved or
@@ -6460,9 +6468,16 @@ def project_link_local(project: str, payload: LinkLocalRequest):
             already.append(f.name)
             continue
         target.symlink_to(f.resolve())
+        added.append(f.name)
         count += 1
+    # Samples, named as Grab will name them, so this count and the Ready to run
+    # list agree.
+    names = step1_staging.sample_names(
+        [n for n in before + added if n.endswith(".fastq.gz")])
     return {
         "linked": count,
+        "linked_samples": len({names.get(n, n) for n in added}),
+        "fastq_before": len(before),
         "already_present": already,
         "missing": missing,
         "skipped_not_fastq": skipped_not_fastq,
@@ -7322,6 +7337,15 @@ def project_inputs(project: str):
                 "mtime": stat.st_mtime,
             })
             total_bytes += stat.st_size
+    # The sample each FASTQ becomes when Grab stages it, by Grab's own rule.
+    # The list groups by this, so it shows the samples Step 1 will get: six
+    # pairs that differ only in their run position (<id>_S1_L001 … _S6_L001)
+    # are six samples there, and used to be one row of twelve files here.
+    names = step1_staging.sample_names(
+        [f["name"] for f in files if f["name"].endswith(".fastq.gz")])
+    for f in files:
+        if f["name"] in names:
+            f["sample"] = names[f["name"]]
     return {"files": files, "total_bytes": total_bytes, "count": len(files)}
 
 

@@ -30,8 +30,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.step1_staging import (  # noqa: E402
-    group_key, plan_trim, read_id, read_number, stage, staged_samples,
-    trim_staged_samples, trimmed_name,
+    group_key, plan_trim, read_id, read_number, sample_names, stage,
+    staged_samples, trim_staged_samples, trimmed_name,
 )
 
 MB = 1024 * 1024
@@ -272,9 +272,52 @@ def test_plan_matches_what_the_trim_does(tmp: Path) -> None:
     assert_eq([e["action"] for e in plan_off], ["off"], "and reports itself as off")
 
 
+def test_list_names_are_grabs_names(tmp: Path) -> None:
+    """The Inputs list names samples with sample_names; Grab must make exactly
+    those folders. A run folder holding each sample twice, under its own name
+    and under a shorter one that differs only in the run position, is the case
+    that split them: the list showed the six short-named pairs as one row of
+    twelve files, while Grab (rightly) made six samples of them."""
+    print("[the list's names are Grab's names]")
+    download, step1 = tmp / "download", tmp / "step1"
+    names = []
+    for s, own in enumerate(["002", "005", "006", "002VI", "005VI", "006VI"], start=1):
+        for r in (1, 2):
+            names.append(f"25-0001-{own}_S{s}_L001_R{r}_001.fastq.gz")
+            names.append(f"25-0001_S{s}_L001_R{r}_001.fastq.gz")
+    for i, n in enumerate(names):
+        write_fastq(download / n, 20, 50, f"T{i}", i, mate=int(n.split("_R")[1][0]))
+
+    planned = sample_names(names)
+    assert_eq(len(set(planned.values())), 12, "24 files are 12 samples, not 7")
+    assert_eq(planned["25-0001_S3_L001_R2_001.fastq.gz"], "25-0001-S3-L001",
+              "a short name keeps its run position, dashed")
+    assert_eq(planned["25-0001-006_S3_L001_R1_001.fastq.gz"], "25-0001-006",
+              "a sample with its own name drops the run position")
+
+    quiet(stage, download, step1)
+    made = sorted(p.name for p in step1.iterdir() if p.is_dir())
+    assert_eq(made, sorted(set(planned.values())), "Grab makes exactly the listed samples")
+
+    # After Grab renames download/, the list must still name them the same.
+    after = sample_names(sorted(p.name for p in download.iterdir()))
+    assert_eq(sorted(set(after.values())), made, "the names hold after Grab renames the files")
+
+    # One more folder linked later does not change the first folder's names.
+    more = [f"25-0001-{own}-amp_S{s}_L001_R{r}_001.fastq.gz"
+            for s, own in enumerate(["002", "005"], start=1) for r in (1, 2)]
+    later = sample_names(sorted(p.name for p in download.iterdir()) + more)
+    assert_eq(len(set(later.values())), 14, "linking a second folder adds its samples to the first's")
+
+    # A sample with nothing to collide with still loses the run position.
+    assert_eq(sample_names(["X-1_S7_L001_R1_001.fastq.gz"]),
+              {"X-1_S7_L001_R1_001.fastq.gz": "X-1"}, "no collision, no run position")
+
+
 def main() -> int:
     test_name_helpers()
-    for fn in (test_grab_stages_without_trimming,
+    for fn in (test_list_names_are_grabs_names,
+               test_grab_stages_without_trimming,
                test_trimmed_pair_stays_matched,
                test_single_file_ont,
                test_trim_is_idempotent_and_never_compounds,

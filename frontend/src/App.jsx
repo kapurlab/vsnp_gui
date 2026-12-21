@@ -5859,10 +5859,22 @@ export default function App() {
       return null;
     }
     const data = await res.json();
-    await loadAll();
+    // The Ready to run list too, not only the projects: it used to keep its
+    // old contents until Refresh was pressed.
+    await Promise.all([loadAll(), loadInputs(selectedProject)]);
+    // Say that the new files joined what was there: a second folder linked
+    // after a first read as if it had replaced it, because this line counted
+    // only the files just linked (SciComp, 21 December 2026).
+    const nLinked = data.linked || 0;
+    const nSamples = data.linked_samples || 0;
+    const nBefore = data.fastq_before || 0;
     setLinkLocalMsg(
       [
-        `${data.linked || 0} file${(data.linked || 0) !== 1 ? "s" : ""} linked into download/`,
+        `${nLinked} file${nLinked !== 1 ? "s" : ""}`
+          + (nLinked && nSamples ? ` (${nSamples} sample${nSamples !== 1 ? "s" : ""})` : "")
+          + (nLinked && nBefore
+            ? ` added to download/, joining the ${nBefore} already there`
+            : " linked into download/"),
         data.already_present?.length ? `${data.already_present.length} already there` : null,
         data.skipped_not_fastq?.length ? `${data.skipped_not_fastq.length} skipped (not FASTQ)` : null,
         data.missing?.length ? `${data.missing.length} not found` : null
@@ -6129,8 +6141,14 @@ export default function App() {
     // Illumina run position, _S7 or _S7_L001, is the flowcell's bookkeeping
     // and not part of the sample's name. Stripped here too, so this list and
     // the Step 1 folders agree about what a sample is called.
+    // The server sends that name with each .fastq.gz (f.sample, from
+    // step1_staging.sample_names), and it wins: the rule also keeps the run
+    // position where dropping it would give two samples one name, which needs
+    // every file in download/ to decide. Without it, six pairs named
+    // <id>_S1_L001 … <id>_S6_L001 showed as one row of twelve files (SciComp,
+    // 21 December 2026). This fallback covers files Grab does not name.
     const RUN_POS_RE = /(?:_S\d+(?:_L\d{3,4})?|-S\d+-L\d{3,4})$/;
-    const sampleOf = (stem) => stem.replace(RUN_POS_RE, "") || stem;
+    const sampleOf = (stem, f) => f.sample || stem.replace(RUN_POS_RE, "") || stem;
     const groups = [];
     const sampleIdx = new Map();
     for (const f of files) {
@@ -6140,7 +6158,7 @@ export default function App() {
       const m = f.name.match(PAIR_RE);
       const fmtime = Number(f.mtime) || 0;
       if (m) {
-        const sample = sampleOf(m[1]);
+        const sample = sampleOf(m[1], f);
         if (sampleIdx.has(sample)) {
           const g = groups[sampleIdx.get(sample)];
           g.files.push(f);
@@ -6157,7 +6175,7 @@ export default function App() {
         // ERR1198997.fastq.gz -> ERR1198997). Keeping the full name here made
         // isSampleRunInStep1 never match, so run single-end samples wrongly
         // stayed in "Files in download".
-        const sample = sampleOf(f.name.replace(FASTQ_RE, ""));
+        const sample = sampleOf(f.name.replace(FASTQ_RE, ""), f);
         groups.push({ sample, files: [f], totalSize: f.size, isPair: false, mtime: fmtime });
       }
     }
@@ -6166,7 +6184,21 @@ export default function App() {
     // Grab leaves it in download/ and Step 1 aligns the pair. Listed on its own
     // it made nine accessions read as ten samples (NCAH, 2026-12-07).
     const paired = new Set(groups.filter((g) => g.isPair).map((g) => g.sample));
-    return groups.filter((g) => g.isPair || !paired.has(g.sample));
+    const kept = groups.filter((g) => g.isPair || !paired.has(g.sample));
+    // A run folder can hold every sample twice, under its own name and again
+    // under a shorter one (<id>-002_S1_L001 and <id>_S1_L001). Read files of
+    // a megabyte or more whose sizes match to the byte are, in practice, the
+    // same reads; the later row says so, so nobody runs a sample twice
+    // without knowing. It is a size match, not a read-by-read comparison.
+    const MIN_BYTES = 1024 * 1024;
+    const firstWithSizes = new Map();
+    for (const g of kept) {
+      if (!g.files.every((f) => Number(f.size) >= MIN_BYTES)) continue;
+      const key = g.files.map((f) => Number(f.size)).sort((a, b) => a - b).join(",");
+      if (firstWithSizes.has(key)) g.sameSizeAs = firstWithSizes.get(key);
+      else firstWithSizes.set(key, g.sample);
+    }
+    return kept;
   }
 
   // Merge step1 sample dirs with download-only FASTQ groups so both native
@@ -6188,16 +6220,22 @@ export default function App() {
   }
 
   // True if this download-list sample already has a completed Step 1 run.
-  // step1Status entries are keyed by the step1/ directory name; FASTQ prefixes
-  // usually equal that name (SRA run accession or the sample id), so we match
-  // exact first, then allow the step1 name to start with the FASTQ prefix to
-  // tolerate suffixing. Running / errored / not-started do not count as "run".
+  // step1Status entries are keyed by the step1/ directory name. Running /
+  // errored / not-started do not count as "run". A Step 1 folder is this
+  // download's sample when it has the same name, the same name with a trim
+  // mark (ERR015582-trim200, as Grab's staged_samples allows), or the name
+  // followed by "_" (a command-line project's 13-1941-6_S4_L001). A bare
+  // prefix match used to hide 25-0001-002 once 25-0001-002VI or
+  // 25-0001-002-amp had run, so samples never run dropped off Ready to run.
   function isSampleRunInStep1(sampleName) {
     if (!sampleName) return false;
     return step1Status.some((s) => {
       const done = s.has_outputs || s.has_zc_vcf || s.status === "complete";
       if (!done) return false;
-      return s.sample === sampleName || String(s.sample || "").startsWith(sampleName);
+      const name = String(s.sample || "");
+      return name === sampleName
+        || name.replace(/-trim\d+$/, "") === sampleName
+        || name.startsWith(`${sampleName}_`);
     });
   }
 
@@ -9053,6 +9091,7 @@ export default function App() {
                               key={g.files.map((f) => f.name).join("|")}
                               style={{
                                 display:"flex", alignItems:"center", gap:"8px",
+                                flexWrap:"wrap", rowGap:"0",
                                 padding:"4px 8px",
                                 background:"var(--panel-2)",
                                 border:"1px solid var(--border)",
@@ -9082,6 +9121,15 @@ export default function App() {
                               >
                                 ×
                               </button>
+                              {g.sameSizeAs ? (
+                                <div
+                                  className="muted"
+                                  style={{flexBasis:"100%", fontSize:"10.5px", marginTop:"-2px"}}
+                                  title={`Every read file here is exactly the size of ${g.sameSizeAs}'s, which in practice means the same reads saved under a second name. Sizes were compared, not the reads themselves. If it is a copy, × removes this row so the sample is not run twice.`}
+                                >
+                                  Probably a copy of {g.sameSizeAs} (same size)
+                                </div>
+                              ) : null}
                             </div>
                           );
                         })}

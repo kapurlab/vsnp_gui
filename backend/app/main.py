@@ -7362,15 +7362,20 @@ def project_input_delete(project: str, filename: str):
     project_dir = _project_dir_for(cfg, project)
     if not project_dir.exists():
         raise HTTPException(status_code=404, detail="Project not found")
-    target = (project_dir / "download" / filename).resolve()
     download_dir = (project_dir / "download").resolve()
-    # Defense in depth: even if the basename guard above slipped, the resolved
-    # target must live inside the project's download dir.
-    try:
-        target.relative_to(download_dir)
-    except ValueError:
+    target = download_dir / filename
+    # Defense in depth: even if the basename guard above slipped, the name must
+    # land directly in the project's download dir. The FILE itself is not
+    # resolved: "Browse server files" links reads in as symlinks to wherever
+    # they live, so resolving one gave a path outside download/ and every such
+    # read answered "Invalid filename" — the × on a linked sample could not
+    # delete it at all (21 December 2026). Deleting a symlink removes the link,
+    # never the reads it points at.
+    if target.parent != download_dir:
         raise HTTPException(status_code=400, detail="Invalid filename")
-    if not target.is_file():
+    # is_symlink() too: a link whose source has moved away is still a name in
+    # download/, and still the user's to remove.
+    if not (target.is_file() or target.is_symlink()):
         raise HTTPException(status_code=404, detail="File not found")
     try:
         target.unlink()

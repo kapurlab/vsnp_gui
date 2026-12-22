@@ -261,8 +261,14 @@ def slice_vp1(seqs: Dict[str, str], panel: Path, work: Path, blastn: str,
 
 
 def add(lib: Path, rows: List[Dict[str, str]], sliced: Dict[str, Dict[str, object]],
-        list_name: str, dry_run: bool) -> Dict[str, int]:
-    """Append the sliced records to their serotype's context set and TSV."""
+        list_name: str, dry_run: bool, region_source=None) -> Dict[str, int]:
+    """Append the sliced records to their serotype's context set and TSV.
+
+    `region_source` is a function of the row for callers that record where a
+    record came from in more detail than "a curated list" — fmdv_genbank_sync
+    marks a GenBank fetch, a genome the VP1 was sliced out of, a serotype that
+    came from the VP1 check rather than the record, and an UNVERIFIED deposit.
+    Left out, every row reads `curated:<list name>` as before."""
     by_sero: Dict[str, List[Tuple[Dict[str, str], Dict[str, object]]]] = {}
     for row in rows:
         cut = sliced.get(row["accession"])
@@ -281,7 +287,9 @@ def add(lib: Path, rows: List[Dict[str, str]], sliced: Dict[str, Dict[str, objec
             meta = {"name": "", "serotype": sero, "topotype": row["topotype"],
                     "country": row["country"], "year": row["year"], "host": row["host"],
                     "accession": row["accession"], "length": str(len(cut["seq"])),
-                    "isolate": row["isolate"], "region_source": f"curated:{list_name}",
+                    "isolate": row["isolate"],
+                    "region_source": (region_source(row) if region_source
+                                      else f"curated:{list_name}"),
                     "source_length": str(cut["source_length"]), "slice": cut["slice"],
                     "slice_identity": str(cut["identity"]), "slice_template": cut["template"],
                     "vp1_check_panel": cut["template"], "vp1_check_identity": str(cut["identity"]),

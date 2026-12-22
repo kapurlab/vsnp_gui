@@ -38,6 +38,15 @@ sys.path.insert(0, str(HERE.parent / "backend" / "app"))
 
 import fmdv_vp1_tables as T  # noqa: E402  (Newick, fasta, metadata, translation)
 
+# The window inside which an annotated record may name a lineage, so the
+# report can say how far outside it the nearest annotated record fell.
+# fmdv_vp1_type.NEAR_BEST is the one that decides; this follows it.
+try:
+    import fmdv_vp1_type as _VT
+    _NEAR_BEST = _VT.NEAR_BEST
+except Exception:       # the report must render without the typing module
+    _NEAR_BEST = 3.0
+
 try:
     from qc_verdict import (compute_verdict, merge_thresholds,  # noqa: E402
                             duplicate_context, DEDUP_NOTE_MIN_PERCENT)
@@ -484,6 +493,25 @@ def build(sample_dir: Path, lib: Path, project: Path) -> Tuple[str, Dict]:
                     f"{pct(typ.get('identity'))} identity over {pct(typ.get('coverage'), 0)} of VP1" if typed else "")
     named_by = (f"lineage named by {esc(tb.get('accession'))} {esc(tb.get('country'))} {esc(tb.get('year')) if str(tb.get('year')) not in ('0', 'None') else ''} at {pct(tb.get('identity'))}"
                 if tb else "")
+    # An unassigned lineage says WHY: the nearest record that carries one, and
+    # how far past the window it sits. Without this the reader cannot tell a
+    # sample nothing is published near from one whose near neighbours simply
+    # were not annotated — and the second is now the common case, as the
+    # published sets fill with unannotated deposits.
+    na = typ.get("nearest_annotated") or {}
+    if typed and not lineage and na:
+        gap = None
+        try:
+            gap = float(typ.get("identity")) - float(na.get("identity"))
+        except (TypeError, ValueError):
+            pass
+        named_by = ("no published record carrying a topotype is within "
+                    f"{_NEAR_BEST:g}% of the nearest match, so no lineage is claimed. "
+                    f"The nearest annotated record is {esc(na.get('accession'))} "
+                    f"{esc(na.get('country'))} "
+                    f"{esc(na.get('year')) if str(na.get('year')) not in ('0', 'None') else ''} "
+                    f"({esc(na.get('lineage'))}) at {pct(na.get('identity'))}"
+                    + (f", {gap:.1f} points behind" if gap is not None else ""))
     agree = typ.get("agreement") or {}
 
     vp1_seq = ""

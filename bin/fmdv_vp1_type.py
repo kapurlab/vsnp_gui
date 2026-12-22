@@ -35,8 +35,18 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 MIN_CALLED = 50.0       # percent of VP1 called before typing is attempted
-TOP_N = 20              # hits kept, and the agreement window
+TOP_N = 20              # hits reported, and the window the serotype agreement is read over
 NEAR_BEST = 3.0         # an annotated hit this close (percent identity) to the best may name the lineage
+# How many hits the lineage is looked for in. It is NOT TOP_N: the record that
+# names a lineage is the nearest ANNOTATED one within NEAR_BEST, and the
+# annotated records are a minority that grows slowly while unannotated
+# deposits arrive in numbers. After the context sets grew from 9,191 to 13,942
+# records (22 December 2026) a sample whose nearest published VP1 went from
+# 96.7% to 99.4% LOST its lineage: twenty newer, nearer, unannotated deposits
+# now sat above the annotated record that had named it, and the search never
+# reached it. Widening the search is what keeps a better database from giving
+# a worse answer.
+NAME_WITHIN = 400
 MIN_IDENTITY = 70.0     # below this the best hit names no serotype (VP1 across serotypes is 60 to 70%)
 
 
@@ -194,6 +204,59 @@ def ensure_project_db(project_context: Optional[Path], makeblastdb: str) -> Opti
     return _build_db(sources, project_context / "_typing", "project_vp1", makeblastdb)
 
 
+def _annotated(record: Dict) -> bool:
+    """A record that carries a topotype, and so may name a sample's lineage."""
+    return bool(record.get("lineage")) and str(record["lineage"]).upper() != "NA"
+
+
+def name_lineage(hits: List[Dict], top: List[Dict], best: Dict, meta: Dict) -> Dict:
+    """Which record names this sample's lineage, and how well its neighbours
+    agree.
+
+    The nearest record names the SEROTYPE. The LINEAGE comes from the nearest
+    record that carries one, provided it is within NEAR_BEST percent of the
+    best hit — a large share of the published records have no topotype against
+    them, and a 100% hit on one of those must not be read as "lineage NA".
+
+    The search runs over every hit in that window, not over the twenty that
+    are reported. Annotated records are a minority that grows slowly while
+    unannotated deposits arrive in numbers, so a bigger database pushes them
+    down the list: after the context sets grew from 9,191 to 13,942 records on
+    22 December 2026, a sample whose nearest published VP1 improved from 96.7%
+    to 99.4% lost its lineage entirely, because twenty newer, nearer,
+    unannotated records now sat above the annotated one that had named it.
+
+    Returns typed_by (the naming record, or None), nearest_annotated when
+    nothing annotated was close enough, and the agreement figures: the
+    serotype's over the reported twenty, the lineage's over the annotated
+    records in the naming window — the same records the name came from.
+    """
+    def described(h: Dict) -> Dict:
+        return {**describe(h["name"], meta), "identity": round(h["identity"], 2),
+                "coverage": h.get("coverage"), "aligned": h.get("aligned"),
+                "bitscore": h.get("bitscore")}
+
+    floor = best["identity"] - NEAR_BEST
+    window = [described(h) for h in hits if h["identity"] >= floor]
+    typed_by = next((t for t in window if _annotated(t)), None)
+    out: Dict = {"typed_by": typed_by, "window": window}
+    if typed_by is None:
+        for h in hits:
+            t = described(h)
+            if _annotated(t):
+                out["nearest_annotated"] = t
+                break
+    ann = [t for t in window if _annotated(t)]
+    n_ann = len(ann)
+    out["agreement"] = {
+        "n": len(top), "n_annotated": n_ann, "n_window": len(window),
+        "serotype": sum(1 for t in top if t["serotype"] == best["serotype"]) / len(top),
+        "topotype": (sum(1 for t in ann if typed_by and t["topotype"] == typed_by["topotype"]) / n_ann) if n_ann else None,
+        "lineage": (sum(1 for t in ann if typed_by and t["lineage"] == typed_by["lineage"]) / n_ann) if n_ann else None,
+    }
+    return out
+
+
 def blast(blastn: str, dbs: "Path | List[Path]", query: Path, threads: int) -> List[Dict]:
     """Hits against one database or several (the library's, then the
     project's), merged and ranked by bitscore."""
@@ -201,7 +264,7 @@ def blast(blastn: str, dbs: "Path | List[Path]", query: Path, threads: int) -> L
     out_lines: List[str] = []
     for db in ([dbs] if isinstance(dbs, Path) else dbs):
         p = subprocess.run([blastn, "-task", "blastn", "-query", str(query), "-db", str(db),
-                            "-outfmt", "6 " + " ".join(cols), "-max_target_seqs", "50",
+                            "-outfmt", "6 " + " ".join(cols), "-max_target_seqs", str(NAME_WITHIN),
                             "-num_threads", str(threads), "-evalue", "1e-20"],
                            check=True, capture_output=True, text=True)
         out_lines.extend(p.stdout.splitlines())
@@ -448,19 +511,12 @@ def type_sample(sample_dir: Path, lib: Path, db: "Path | List[Path]", meta: Dict
     # within NEAR_BEST percent identity of the best names the lineage; if
     # none is that close the lineage is left unassigned and the nearest
     # annotated record is still reported.
-    def annotated(t: Dict) -> bool:
-        return bool(t["lineage"]) and t["lineage"].upper() != "NA"
-    typed_by = next((t for t in top if annotated(t)), None)
-    if typed_by and typed_by["identity"] < best["identity"] - NEAR_BEST:
-        out["nearest_annotated"] = typed_by
-        typed_by = None
+    named = name_lineage(hits, top, best, meta)
+    typed_by = named["typed_by"]
+    if named.get("nearest_annotated"):
+        out["nearest_annotated"] = named["nearest_annotated"]
     out["typed_by"] = typed_by
-    ann = [t for t in top if annotated(t)]
-    n_ann = len(ann)
-    agree = {"n": len(top), "n_annotated": n_ann,
-             "serotype": sum(1 for t in top if t["serotype"] == best["serotype"]) / len(top),
-             "topotype": (sum(1 for t in ann if typed_by and t["topotype"] == typed_by["topotype"]) / n_ann) if n_ann else None,
-             "lineage": (sum(1 for t in ann if typed_by and t["lineage"] == typed_by["lineage"]) / n_ann) if n_ann else None}
+    agree = named["agreement"]
     out.update({"status": "typed", "serotype": best["serotype"],
                 "topotype": typed_by["topotype"] if typed_by else "",
                 "lineage": typed_by["lineage"] if typed_by else "",

@@ -7927,11 +7927,24 @@ def fmdv_vp1_tree(project: str, payload: FmdvVp1TreeRequest):
         sample_sero = (str(d.get("serotype") or "") or ref.split("-", 1)[0].split("_", 1)[0]).upper()
         if sero and sample_sero != sero:
             continue
-        if float(d.get("vp1_called_percent") or 0.0) >= min_called:
+        called = float(d.get("vp1_called_percent") or 0.0)
+        if called < min_called:
+            # The tree falls back to the VP1 that typing built from the reads
+            # when the reference-anchored consensus is the thinner of the two
+            # (fmdv_vp1_tree.collect_samples), so this check has to as well —
+            # otherwise the run is refused for samples the tree would include.
+            try:
+                typed = json.loads((p.parent / "fmdv_vp1_type.json").read_text())
+                if str(typed.get("vp1_source") or "") == "reads":
+                    called = float(typed.get("vp1_called_percent") or 0.0)
+            except (OSError, ValueError):
+                pass
+        if called >= min_called:
             usable += 1
     if not usable:
         raise HTTPException(status_code=400, detail=(
-            f"No {sero + ' ' if sero else ''}sample has {min_called:g}% or more of VP1 called. "
+            f"No {sero + ' ' if sero else ''}sample has {min_called:g}% or more of VP1 called, "
+            "from its consensus or from its own reads. "
             "Run Step 1 first; samples with little VP1 coverage are left out of the tree."))
     script = Path(__file__).resolve().parent.parent.parent / "bin" / "fmdv_vp1_tree.py"
     (project_dir / "step2").mkdir(parents=True, exist_ok=True)

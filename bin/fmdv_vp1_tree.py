@@ -240,8 +240,23 @@ def collect_samples(project: Path, serotype: Optional[str], min_called: float) -
         # serotype is stated in the record instead.
         sero = (meta.get("serotype") or "").upper() or serotype_of(meta.get("reference", ""))
         called = float(meta.get("vp1_called_percent") or 0.0)
+        source = "consensus"
+        # A VP1 cut from the reference-anchored consensus is only as complete as
+        # the reference was close: a sample on a distant lineage genome can come
+        # back with a few per cent of VP1 called while its reads hold nearly all
+        # of it. fmdv_vp1_type already falls back to a VP1 built from the reads
+        # and types the sample from it, so the tree does the same rather than
+        # leave out the samples that most need placing (the two SAT2 isolates of
+        # an FMD panel measured 18 December 2026: 5% and 33% called from the
+        # consensus, 90% and 99% from their own reads).
+        built = d / f"{d.name}_VP1_from_reads.fasta"
+        if called < min_called and built.is_file():
+            built_called = _called_percent(read_fasta(built))
+            if built_called > called:
+                fa, called, source = built, built_called, "reads"
         entry = {"sample": d.name, "reference": meta.get("reference", ""), "serotype": sero,
-                 "vp1_called_percent": called, "included": True, "reason": ""}
+                 "vp1_called_percent": called, "vp1_source": source,
+                 "included": True, "reason": ""}
         if serotype and sero != serotype:
             entry.update(included=False, reason=f"serotype {sero}")
         elif called < min_called:
@@ -252,6 +267,18 @@ def collect_samples(project: Path, serotype: Optional[str], min_called: float) -
             if recs:
                 seqs.append((d.name, recs[0][1]))
     return seqs, report
+
+
+def _called_percent(records: List[Tuple[str, str]]) -> float:
+    """The share of a VP1 that is an unambiguous base, as fmdv_consensus
+    reports it for the consensus slice."""
+    if not records:
+        return 0.0
+    seq = records[0][1]
+    if not seq:
+        return 0.0
+    called = sum(1 for b in seq.upper() if b in "ACGT")
+    return round(100.0 * called / len(seq), 2)
 
 
 def collect_panel(lib: Path, serotype: Optional[str], samples_by_sero: Dict[str, List[Tuple[str, str]]],

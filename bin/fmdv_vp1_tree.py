@@ -90,9 +90,10 @@ def alignment_stats(aligned: Path) -> Dict:
     and onto the screen; nothing is dropped on their account.
     """
     try:
-        seqs = [s for _n, s in read_fasta(aligned)]
+        recs = list(read_fasta(aligned))
     except OSError:
         return {}
+    seqs = [s for _n, s in recs]
     if not seqs:
         return {}
     L = max(len(s) for s in seqs)
@@ -101,11 +102,32 @@ def alignment_stats(aligned: Path) -> Dict:
     occ = [sum(1 for s in seqs if i < len(s) and s[i] != "-") / len(seqs) for i in range(L)]
     core = sum(1 for o in occ if o >= 0.95)
     sparse = sum(1 for o in occ if o < 0.05)
+    # The sequences that carry less than half of what the rest share. A count
+    # on its own is a worry with nothing to do about it; these are the records
+    # to look at, and the ones Filter samples would take out, so they are named
+    # (Tod, 2026-12-23: "just as long as it's clear, period").
+    thin = []
+    shared_frac = []
+    if core:
+        shared_cols = [i for i, o in enumerate(occ) if o >= 0.95]
+        for n, s in recs:
+            held = sum(1 for i in shared_cols if i < len(s) and s[i] != "-")
+            shared_frac.append(held / core)
+            if held / core < 0.5:
+                thin.append({"name": n, "shared_held": held,
+                             "percent": round(held / core * 100, 1)})
+    thin.sort(key=lambda t: t["percent"])
+    shared_frac.sort()
     return {"taxa": len(seqs), "columns": L,
             "shared_columns": core,          # held by 95% of the sequences
             "sparse_columns": sparse,        # held by fewer than 5%
             "median_coverage": round(mid * 100, 1),
-            "lowest_coverage": round(cov[0] * 100, 1)}
+            "lowest_coverage": round(cov[0] * 100, 1),
+            # Of the shared columns, what the typical sequence actually holds:
+            # the figure to judge a tree of this size by.
+            "median_shared": (round(shared_frac[len(shared_frac) // 2] * 100, 1)
+                              if shared_frac else 0.0),
+            "thin_count": len(thin), "thin": thin[:25]}
 
 
 def serotype_of(safe_name: str) -> str:

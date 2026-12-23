@@ -17,10 +17,17 @@ Two requests from the same look at an FMD project's VP1 cascade table
 What is pinned here:
   * the anchor is the lineage reference carrying the most samples, its contig
     read from the reference FASTA and VP1's start from VP1_coords.json;
-  * a column the anchor has a gap at keeps `nt<pos>` — an insertion has no
-    position on the anchor, and claiming one would be a wrong coordinate;
-  * the GFF's VP1 CDS is the fallback when there is no VP1_coords.json, and a
-    run that can anchor nothing keeps the old `nt<pos>` numbering;
+  * a column the anchor has a gap at is named for the position it follows,
+    `<contig>:<position>+<k>` — an insertion has no position on the anchor,
+    and claiming one would be a wrong coordinate — and it still resolves to
+    the sample's own base;
+  * VP1 is placed on a reference four ways, ending in mapping it onto the
+    genome then and there, so a reference the library gained yesterday is
+    numbered like one that has been there for years; a run that can anchor
+    nothing keeps `nt<pos>` and says on the page that these are not
+    coordinates;
+  * a tree's leaf count is reported beside how much sequence those leaves
+    share, and the records holding less than half of it are named;
   * the anchor is recorded in vp1_tables.json, and app/vp1_sites.py reads it
     to take a column back to each row's own reference;
   * excluded sites leave the tables and excluded taxa leave every row;
@@ -191,6 +198,15 @@ def main() -> int:
           m.resolve("S1", "SOMETHING_ELSE:99") is None)
     check("the note names the anchor instead of denying it is a coordinate",
           CONTIG in m.note() and "not coordinates" not in m.note())
+    # An inserted column is the one column with no position of its own. It is
+    # still named on the anchor, and a sample's cell there is still a base of
+    # that sample's reference, so it must resolve like any other.
+    ins = m.resolve("S1", f"{CONTIG}:{VP1_START + 2}+1")
+    check("an inserted column resolves to the sample's own base",
+          ins is not None and ins[0] == f"{CONTIG}:{VP1_START + 3}"
+          and "does not have" in ins[1])
+    check("an insertion the anchor has no gap for does not resolve",
+          m.resolve("S1", f"{CONTIG}:{VP1_START}+1") is None)
 
     print("[no VP1_coords.json: the GFF's VP1 CDS answers]")
     lib2 = tmp / "lib_gff"
@@ -198,6 +214,43 @@ def main() -> int:
     project2, run2, vp12 = build_run(tmp / "b")
     s2 = run_tables(run2, lib2)
     check("same anchor, same start", (s2.get("anchor") or {}).get("start") == VP1_START)
+
+    print("[a reference the library has no record of VP1 for is still anchored]")
+    # "This will be the way for all new references that get used, correct? It
+    # should be, period." (Tod, 2026-12-23). A reference added to the library
+    # has no VP1_coords.json until a consensus is made against it, so two more
+    # ways of placing VP1 answer before the numbering is allowed to fall back.
+    lib4 = tmp / "lib_cached"
+    build_library(lib4, coords=False)
+    project4, run4, vp14 = build_run(tmp / "d")
+    (project4 / "step1" / "S1" / f"alignment_{REF}" / "VP1_coords.json").write_text(
+        json.dumps({"reference": REF, "start": VP1_START, "end": VP1_START + 641}))
+    s4 = run_tables(run4, lib4)
+    check("the copy left beside this project's own alignment answers",
+          (s4.get("anchor") or {}).get("start") == VP1_START)
+
+    import shutil as _sh
+    if _sh.which("minimap2"):
+        # Nothing written down anywhere: VP1 is placed on the genome now, by
+        # the same call fmdv_consensus.py makes, and cached for next time.
+        lib5 = tmp / "lib_map"
+        opts5 = lib5 / "reference_options" / REF
+        opts5.mkdir(parents=True)
+        (lib5 / "vp1_context").mkdir(parents=True, exist_ok=True)
+        import random
+        rnd = random.Random(20261223)
+        genome = "".join(rnd.choice("ACGT") for _ in range(9000))
+        (opts5 / f"{REF}.fasta").write_text(f">{CONTIG} FMDV\n{genome}\n")
+        (lib5 / "panels").mkdir(parents=True, exist_ok=True)
+        (lib5 / "panels" / "vp1.fasta").write_text(
+            f">{REF}\n{genome[VP1_START - 1:VP1_START + 638]}\n")
+        hit5 = T.reference_vp1_start(lib5, REF)
+        check("failing all of those, VP1 is mapped onto the genome and placed there",
+              hit5 is not None and hit5[0] == CONTIG and abs(hit5[1] - VP1_START) <= 1)
+        check("and the answer is cached in the library, so it is mapped once",
+              (opts5 / "VP1_coords.json").is_file())
+    else:
+        print("  ..  minimap2 not on PATH: the mapping fallback is not exercised here")
 
     print("[nothing to anchor: the old numbering, and it says so]")
     lib3 = tmp / "lib_bare"
@@ -210,6 +263,34 @@ def main() -> int:
     bare = header_of(vp13 / "VP1_sorted_table_nt.xlsx")[2:]
     check("and the headers are nt<pos> as before",
           all(str(h).startswith("nt") for h in bare) and len(set(bare)) == len(bare))
+    # A number that is not a coordinate must never pass for one in silence.
+    check("the run says outright that these are not genome coordinates",
+          "not coordinates" in (s3.get("anchor_note") or ""))
+    check("and an anchored run has nothing to say there",
+          not summary.get("anchor_note"))
+
+    print("[how much sequence the leaves of a tree actually share]")
+    # "are you getting to a point where the VP1 is only going to have like 40%
+    # alignment?" (Tod, 2026-12-23). The run measures it, names the records
+    # that carry it, and drops nothing on its own.
+    # "Held by 95%" is a figure for a tree of this size, so the fixture is one:
+    # twenty full-length records and one ragged fragment.
+    ragged = tmp / "ragged.fasta"
+    full = ALN[REF].replace("-", "")
+    ragged.write_text(
+        "".join(f">rec{i}\n{full}\n" for i in range(20))
+        + ">short_one\n" + "A" * 40 + "-" * (len(full) - 40) + "\n")
+    st = TREE.alignment_stats(ragged)
+    check("the columns the sequences share are counted",
+          st["taxa"] == 21 and st["shared_columns"] > 300)
+    check("the typical sequence's share of them is reported",
+          st["median_shared"] > 90)
+    check("a record holding less than half of them is counted",
+          st["thin_count"] == 1)
+    check("and named, so it can be looked at or filtered out",
+          [t["name"] for t in st["thin"]] == ["short_one"])
+    check("a tidy alignment flags nothing",
+          TREE.alignment_stats(vp1 / "VP1_aligned.fasta")["thin_count"] == 0)
 
     print("[an amino-acid column is a residue of VP1 on the same reference]")
     # "when you see the amino acid equivalent of that, it just shows AA...

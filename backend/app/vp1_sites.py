@@ -41,6 +41,14 @@ ANCHOR_SITE_RE = re.compile(r"^(\S+):(\d+)$")
 # The same for an amino-acid table: `<contig>:aa<residue>`, residue r of VP1 on
 # the anchor, counted on the anchor's own frame (fmdv_vp1_tables.py).
 ANCHOR_AA_RE = re.compile(r"^(\S+):aa(\d+)$")
+# `<contig>:<position>+<k>`: the k-th base another row inserts after that
+# position of the anchor, which the anchor itself has no base for. It is still
+# named on the anchor — there is no position to give it, only the position it
+# follows — and it is a column of the alignment like any other, so a sample's
+# cell there has a locus of its own and must resolve.
+ANCHOR_INS_RE = re.compile(r"^(\S+):(\d+)\+(\d+)$")
+# The same column on a run with no anchor: `nt633+1`.
+SITE_INS_RE = re.compile(r"^nt(\d+)\+(\d+)$")
 TABLES_JSON = "vp1_tables.json"
 
 
@@ -82,6 +90,7 @@ class Vp1Sites:
             scale_row = self.anchor["row"]
         self.scale_row = scale_row
         scale = self.rows.get(scale_row, "")
+        self.scale = scale
         # Alignment column (0-based) of each 1-based VP1 position of the row
         # whose numbering the nt headers use.
         self.col_of_pos: Dict[int, int] = {}
@@ -118,6 +127,30 @@ class Vp1Sites:
         self._span[sample] = hit
         return hit
 
+    def _inserted(self, after: int, k: int) -> Optional[Tuple[str, int]]:
+        """The alignment column of the k-th base inserted after position
+        `after` of the scale row (0 = before its first base), as ("col", ci).
+
+        An inserted column has no position on the scale row, so unlike every
+        other site it cannot come back as one: it comes back as the column
+        itself."""
+        if k < 1 or after < 0:
+            return None
+        if after == 0:
+            base_col = -1
+        else:
+            base_col = self.col_of_pos.get(after, -1)
+            if base_col < 0:
+                return None
+        n = 0
+        for ci in range(base_col + 1, len(self.scale)):
+            if self.scale[ci] != "-":
+                return None
+            n += 1
+            if n == k:
+                return "col", ci
+        return None
+
     def site(self, site: str) -> Optional[Tuple[str, int]]:
         """A column header as (level, position on the scale row), or None.
 
@@ -128,6 +161,13 @@ class Vp1Sites:
         m = SITE_RE.match(s)
         if m:
             return m.group(1), int(m.group(2))
+        i = ANCHOR_INS_RE.match(s)
+        if i and self.anchor and i.group(1) == self.anchor["contig"]:
+            return self._inserted(int(i.group(2)) - int(self.anchor["start"]) + 1,
+                                  int(i.group(3)))
+        i = SITE_INS_RE.match(s)
+        if i:
+            return self._inserted(int(i.group(1)), int(i.group(2)))
         r = ANCHOR_AA_RE.match(s)
         if r and self.anchor and r.group(1) == self.anchor["contig"]:
             # Residue r of the anchor's VP1: its codon is the anchor's own
@@ -148,7 +188,9 @@ class Vp1Sites:
         if not m or not row or not span:
             return None
         level, k = m
-        if level == "nt":
+        if level == "col":
+            cols = [k]
+        elif level == "nt":
             cols = [self.col_of_pos.get(k)]
         elif level == "aa_ref":
             cols = [self.col_of_pos.get(3 * k - 2), self.col_of_pos.get(3 * k - 1),
@@ -163,9 +205,10 @@ class Vp1Sites:
         offset = sum(1 for ch in row[:first + 1] if ch != "-")   # 1-based VP1 position
         pos = start + offset - 1
         exact = (end - start + 1) == sum(1 for ch in row if ch != "-")
-        if level == "nt":
+        if level in ("nt", "col"):
             locus = f"{contig}:{pos}"
-            what = f"VP1 base {offset} of {sample}"
+            what = (f"VP1 base {offset} of {sample}"
+                    + (", a base the anchor does not have" if level == "col" else ""))
         else:
             last = cols[-1]
             span_len = sum(1 for ch in row[first:last + 1] if ch != "-")
@@ -197,8 +240,9 @@ class Vp1Sites:
                     f"GenBank genome: a base position on the nucleotide "
                     f"tables, and <contig>:aa<residue>, a residue of VP1 on "
                     f"that genome, on the amino acid ones. A column named "
-                    f"nt<n> is an insertion "
-                    f"relative to it and has no position there. Hover a "
+                    f"<contig>:<position>+<k> is the k-th base another row "
+                    f"inserts after that position, which this genome has no "
+                    f"base of its own for. Hover a "
                     f"sample's coloured cell for the same site on that "
                     f"sample's own reference, which differs for a sample on "
                     f"another lineage.")

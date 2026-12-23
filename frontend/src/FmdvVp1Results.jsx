@@ -273,16 +273,6 @@ export default function FmdvVp1Results({
                 serotype: up to {info?.context_rules?.per_topotype ?? 0} per topotype chosen to span its range,
                 plus each sample&apos;s {info?.context_rules?.neighbours ?? 0} nearest. Identical sequences
                 collapse to one. VP1_context_selection.tsv says why each record is there.
-                {info?.alignment_stats?.columns ? (
-                  ` The alignment is ${info.alignment_stats.columns} columns, of which `
-                  + `${info.alignment_stats.shared_columns} are held by 95% of the sequences; the typical `
-                  + `sequence covers ${info.alignment_stats.median_coverage}% of the columns and the thinnest `
-                  + `${info.alignment_stats.lowest_coverage}%. VP1 is about 640 bases, so a figure near 67% `
-                  + `means the sequences share VP1 and a few records stretch the alignment past it — `
-                  + `${info.alignment_stats.sparse_columns} columns are held by fewer than 5% of them. `
-                  + `Those columns carry almost no comparison; a tree is only as good as the sequence its `
-                  + `leaves share, not as good as the number of leaves.`
-                ) : ""}
               </p>
               <p className="vp1-use">
                 Built with {info?.tree || "RAxML"}{info?.tree_model ? ` under ${info.tree_model}` : ""} from a {info?.aligner || "mafft"} alignment, {info?.bootstraps ?? 100} bootstraps{info?.tree_mode ? ` (the ${info.tree_mode} run)` : ""}.
@@ -311,6 +301,52 @@ export default function FmdvVp1Results({
               </span>
             ) : null}
           </div>
+          {/* How much sequence the leaves of this tree actually share. It used
+              to be a sentence inside the details, where a reader who had just
+              counted 639 leaves would never meet it. A tree is only as good as
+              the sequence its leaves hold in common, so that figure is on the
+              screen beside the button that opens the tree, in plain sight
+              (Tod, 2026-12-23: "just as long as it's clear, period"). */}
+          {info?.alignment_stats?.columns ? (
+            <div className="vp1-cover">
+              <div className="vp1-cover-figs">
+                <span><b>{info.alignment_stats.taxa}</b> sequences</span>
+                <span><b>{info.alignment_stats.shared_columns}</b> bases they share</span>
+                <span><b>{info.alignment_stats.median_shared ?? info.alignment_stats.median_coverage}%</b> of those the typical sequence has</span>
+                <span><b>{info.alignment_stats.thin_count ?? 0}</b> with under half</span>
+              </div>
+              <p className="vp1-hint" style={{ marginTop: "0.35em" }}>
+                The alignment is {info.alignment_stats.columns} columns wide, of which{" "}
+                {info.alignment_stats.shared_columns} are held by 95% of the sequences — about the
+                length of VP1. The other {info.alignment_stats.sparse_columns} columns are held by
+                fewer than 5% of them: ragged ends and odd slices that widen the alignment without
+                adding anything to compare. A tree is worth what its leaves share, not what it has
+                leaves.
+                {info.alignment_stats.thin_count
+                  ? ` ${info.alignment_stats.thin_count} sequence${info.alignment_stats.thin_count === 1 ? "" : "s"} hold${info.alignment_stats.thin_count === 1 ? "s" : ""} less than half of the shared bases; ${info.alignment_stats.thin_count === 1 ? "it sits" : "they sit"} in the tree on that much sequence and no more. Nothing is dropped for you: use Filter samples on a VP1 table to leave ${info.alignment_stats.thin_count === 1 ? "it" : "them"} out.`
+                  : " Every sequence holds at least half of the shared bases."}
+              </p>
+              {info.alignment_stats.thin?.length ? (
+                <details>
+                  <summary>The {info.alignment_stats.thin_count} thinnest sequences</summary>
+                  <ul style={{ margin: "0.3em 0 0 1.1em", padding: 0, fontSize: "0.82em" }}>
+                    {info.alignment_stats.thin.map((t) => (
+                      <li key={t.name}>
+                        {t.name} — {t.shared_held} of {info.alignment_stats.shared_columns} shared
+                        bases ({t.percent}%)
+                      </li>
+                    ))}
+                  </ul>
+                  {info.alignment_stats.thin_count > info.alignment_stats.thin.length ? (
+                    <p className="vp1-hint">
+                      The thinnest {info.alignment_stats.thin.length} of{" "}
+                      {info.alignment_stats.thin_count}; the rest are in vp1_tree.json.
+                    </p>
+                  ) : null}
+                </details>
+              ) : null}
+            </div>
+          ) : null}
           {info?.context_selection ? (
             <p className="vp1-hint">
               Published sequences in this tree: {Object.entries(info.context_selection).map(([sero, c]) =>
@@ -420,6 +456,13 @@ export default function FmdvVp1Results({
                   + `tree viewer for that clade's own table.`
                 : ""}
             </p>
+          ) : null}
+          {/* A run whose columns are not places on a genome says so here.
+              Every reference the library holds can be anchored, so this means
+              the library was not to hand when the tables were built — and a
+              reader must not take nt226 for a coordinate (2026-12-23). */}
+          {tables?.anchor_note ? (
+            <p className="vp1-hint vp1-warn" style={{ marginTop: 0 }}>{tables.anchor_note}</p>
           ) : null}
           {/* What this project leaves out of its VP1 analysis, and anything on
               that list this run could not match. Silence there would read as

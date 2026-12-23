@@ -2680,6 +2680,29 @@ button.vp1-tab.active span { color: var(--accent-text); opacity: 0.88; }
 /* A hint that is a caveat rather than a description: an exclusion the run
    could not apply. Warning colour, never red — nothing failed. */
 .vp1-hint.vp1-warn { color: var(--text); border-left: 3px solid var(--warning); padding-left: 0.6em; }
+/* How much sequence a VP1 tree's leaves share: the figure that says whether a
+   tree of several hundred leaves is worth reading. On the page beside the
+   tree buttons, not inside a details (2026-12-23). */
+.vp1-cover {
+  margin: 0.6em 0 0;
+  padding: 0.5em 0.7em;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-accent);
+}
+.vp1-cover-figs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 1.4em;
+  font-size: 0.85em;
+  color: var(--muted);
+}
+.vp1-cover-figs b {
+  color: var(--text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.vp1-cover > details > summary { cursor: pointer; font-size: 0.82em; color: var(--muted); padding: 0.25em 0 0; }
 .vp1-neighbour { margin-bottom: 0.5em; }
 .vp1-neighbour > summary { cursor: pointer; padding: 0.3em 0; font-size: 0.9em; }
 .vp1-neighbour > summary span { color: var(--muted); }

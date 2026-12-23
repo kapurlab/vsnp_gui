@@ -27,11 +27,16 @@ TSVs, and writes beside them:
 Site columns are named `<contig>:<position>` on an ANCHOR reference — the
 lineage reference most of the run's samples were mapped to — so a site reads
 the way it does in a whole-genome table and can be quoted to another
-laboratory. See choose_anchor. Where no anchor can be found, and for a column
-the anchor has a gap at, the old `nt<pos>` alignment numbering is kept.
-Amino-acid columns are `<contig>:aa<residue>`, a residue of VP1 on the same
-anchor, counted on the anchor's own reading frame; without an anchor they stay
-`aa<k>`, codon k on the first row's frame.
+laboratory. See choose_anchor. A column the anchor has a gap at is an
+insertion relative to it, with no position of its own, and is named for the
+position it follows: `<contig>:<position>+<k>`. Amino-acid columns are
+`<contig>:aa<residue>`, a residue of VP1 on the same anchor, counted on the
+anchor's own reading frame. So every column of an anchored run names a real
+GenBank genome, and an anchor is found for every reference the library holds
+(reference_vp1_start). The bare `nt<pos>` / `aa<k>` alignment numbering
+survives only for a run made before anchors existed, or one whose library is
+not to hand; such a run says so on the table page and in vp1_tables.json
+("anchor_note"), rather than printing a number that looks like a coordinate.
 Never fails the tree run: errors are written to vp1_tables.json.
 """
 from __future__ import annotations
@@ -88,15 +93,19 @@ def read_fasta(path: Path) -> List[Tuple[str, str]]:
 # the reference the project's reads were actually mapped to. Preference:
 #
 #   1. the lineage reference most of this run's samples sit on, when its own
-#      panel VP1 is in the alignment and the library knows where VP1 starts on
-#      it (reference_options/<ref>/VP1_coords.json, written by
-#      fmdv_consensus.py, or the VP1 CDS of annotations/<ref>.gff);
+#      panel VP1 is in the alignment and VP1 can be placed on it. Four ways
+#      of placing it are tried, ending in mapping the panel VP1 onto the
+#      genome then and there, so a reference added to the library last week
+#      anchors as well as one that has been there for years
+#      (reference_vp1_start);
 #   2. failing that, the first sample in tree order, on its own reference,
 #      whose VP1 FASTA header carries the span;
-#   3. failing that, no anchor: `nt<pos>` as before, on the first row.
+#   3. failing that, no anchor: `nt<pos>` as before, on the first row — only
+#      for a run with no library to hand, and the page says so outright.
 #
 # A column where the anchor itself has a gap is an insertion relative to the
-# anchor and has no position on it, so it keeps the `nt<pos>` form. Rows on
+# anchor and has no position on it, so it is named for the position it
+# follows: `<contig>:<position>+<k>`, still a place on a real genome. Rows on
 # another lineage reference are NOT re-numbered: a cell's own locus differs
 # from row to row and the table page resolves it per cell (app/vp1_sites.py).
 # ---------------------------------------------------------------------------
@@ -126,13 +135,68 @@ def sample_vp1_span(step1: Path, sample: str) -> Optional[Tuple[str, int, int, s
         return None
 
 
-def reference_vp1_start(lib: Path, ref: str) -> Optional[Tuple[str, int]]:
+def _coords_start(path: Path) -> Optional[int]:
+    """The VP1 start in a VP1_coords.json, or None."""
+    try:
+        c = json.loads(path.read_text())
+        if isinstance(c.get("start"), int) and c["start"] > 0:
+            return int(c["start"])
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def _map_vp1_onto(lib: Path, ref: str) -> Optional[int]:
+    """Work out where VP1 starts on a reference that has no record of it yet,
+    by mapping the panel's VP1 for that reference onto its genome.
+
+    This is the step that makes `<contig>:<position>` the numbering for EVERY
+    reference rather than only the ones a consensus has already been made
+    against (Tod, 2026-12-23: "This will be the way for all new references
+    that get used... It should be, period."). It is the same call, from the
+    same panel, with the same arithmetic as the consensus slice — the one
+    definition lives in fmdv_consensus.py and is imported, never copied — and
+    it caches its answer in reference_options/<ref>/ exactly as a consensus
+    run would, so it costs one minimap2 call per reference, once."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import fmdv_consensus
+    except Exception:                                   # pragma: no cover
+        return None
+    opts = lib / "reference_options" / ref
+    ref_fa = opts / f"{ref}.fasta"
+    if not ref_fa.is_file():
+        return None
+    try:
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            c = fmdv_consensus.vp1_coords(lib, ref, ref_fa, Path(tmp))
+    except Exception as exc:                            # pragma: no cover
+        _err(f"vp1_tables: could not place VP1 on {ref}: {exc}")
+        return None
+    if isinstance(c, dict) and isinstance(c.get("start"), int) and c["start"] > 0:
+        return int(c["start"])
+    return None
+
+
+def reference_vp1_start(lib: Path, ref: str,
+                        project: Optional[Path] = None) -> Optional[Tuple[str, int]]:
     """(contig, 1-based start of VP1) on a lineage reference, or None.
 
     VP1_coords.json is the authority: fmdv_consensus.py writes it by mapping
     the panel VP1 onto that reference, which is the same arithmetic the
-    consensus slice uses. The GFF's VP1 CDS is the fallback for a reference
-    that has never had a consensus made against it."""
+    consensus slice uses. Four places are tried, in this order, so that a
+    reference added to the library yesterday is numbered like one that has
+    been there for years:
+
+      1. reference_options/<ref>/VP1_coords.json, the library's own record;
+      2. the copy fmdv_consensus.py leaves beside an alignment in this
+         project, for a library folder it could not write to;
+      3. the VP1 CDS of the reference's GFF, for a reference annotated but
+         never consensus-called;
+      4. failing all of those, map the panel VP1 onto the genome now and
+         cache it (see _map_vp1_onto).
+    """
     opts = lib / "reference_options" / ref
     contig = ""
     try:
@@ -146,12 +210,17 @@ def reference_vp1_start(lib: Path, ref: str) -> Optional[Tuple[str, int]]:
         contig = ""
     if not contig:
         contig = ref.rsplit("_", 1)[-1]
-    try:
-        c = json.loads((opts / "VP1_coords.json").read_text())
-        if isinstance(c.get("start"), int) and c["start"] > 0:
-            return contig, int(c["start"])
-    except (OSError, ValueError, AttributeError):
-        pass
+    start = _coords_start(opts / "VP1_coords.json")
+    if start:
+        return contig, start
+    if project is not None:
+        try:
+            for cached in sorted((project / "step1").glob(f"*/alignment_{ref}/VP1_coords.json")):
+                start = _coords_start(cached)
+                if start:
+                    return contig, start
+        except OSError:
+            pass
     for gff in (opts / f"{ref}.gff", lib / "annotations" / f"{ref}.gff"):
         try:
             for line in gff.read_text().splitlines():
@@ -160,6 +229,9 @@ def reference_vp1_start(lib: Path, ref: str) -> Optional[Tuple[str, int]]:
                     return contig, int(f[3])
         except (OSError, ValueError, IndexError):
             continue
+    start = _map_vp1_onto(lib, ref)
+    if start:
+        return contig, start
     return None
 
 
@@ -208,7 +280,7 @@ def choose_anchor(rows_names: List[str], samples: List[str], lib: Path,
     for ref in sorted(counts, key=lambda r: (-counts[r], r)):
         if ref not in have:
             continue
-        hit = reference_vp1_start(lib, ref)
+        hit = reference_vp1_start(lib, ref, project)
         if hit:
             contig, start = hit
             return {"row": ref, "contig": contig, "start": start,
@@ -831,8 +903,9 @@ def main() -> int:
                          f"<contig>:<position>, so a site can be quoted to "
                          f"anyone and looked up on that GenBank genome. VP1 "
                          f"starts at {anchor['start']} on it. A column named "
-                         f"nt<n> instead is an insertion relative to "
-                         f"{anchor['contig']}, which has no position there. "
+                         f"<contig>:<position>+<k> is the k-th base another "
+                         f"row inserts after that position, which "
+                         f"{anchor['contig']} itself does not have. "
                          f"Rows mapped to another lineage reference keep their "
                          f"own coordinates: the table page gives each cell's "
                          f"own locus on its own reference.")
@@ -902,6 +975,17 @@ def main() -> int:
         # reader needs to know what the headers count on.
         summary.update({"status": "ok", "samples": samples, "rows": rows_names,
                         "counts": counts, "anchor": anchor, "scale_row": scale_row,
+                        # A run that could not be anchored says so here, and
+                        # the VP1 panel prints it. Every reference the library
+                        # holds can be anchored (reference_vp1_start), so this
+                        # means the library was not to hand — not that these
+                        # columns are places anyone can look up.
+                        "anchor_note": ("" if anchor else
+                                        f"No reference could be anchored for this run, so its "
+                                        f"columns are positions in the alignment of "
+                                        f"{scale_row}'s VP1, not coordinates on a GenBank "
+                                        f"genome. Build the tree again with the FMDV library "
+                                        f"to hand and the columns will name the genome."),
                         "excluded_taxa": sorted(set(excluded_taxa) & set(aln)),
                         "excluded_sites": excluded_sites,
                         # Sites on the list that no column of this run is named

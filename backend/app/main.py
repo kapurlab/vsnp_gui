@@ -156,6 +156,7 @@ from app import duration
 from app import kraken_charts
 from app import ref_contigs
 from app import vp1_exclusions
+from app import vp1_groups
 from app import igv_annotation
 from app import sample_groups
 from app import step1_index
@@ -4550,6 +4551,7 @@ def _vp1_table_filter_target(project: str, path: str) -> Dict[str, Any]:
                 "reason": "Only a VP1 tree run's site table can be cleaned up this way."}
     taxa, sites = vp1_exclusions.summary(project_dir)
     anchor = vp1_sites.anchor_of(table.parent) or {}
+    defined = vp1_groups.defining(project_dir)
     writable = os.access(project_dir, os.W_OK)
     return {
         "available": True, "kind": "vp1", "reason": "",
@@ -4557,7 +4559,8 @@ def _vp1_table_filter_target(project: str, path: str) -> Dict[str, Any]:
         "file": vp1_exclusions.FILENAME,
         # The page's own vocabulary, filled in for the Step 2 shape.
         "group": "this project's VP1 analysis", "is_all": True, "all_name": "",
-        "entries": sites, "all_entries": [], "defining": {},
+        "entries": sites, "all_entries": [], "defining": defined,
+        "groups_file": vp1_groups.FILENAME,
         "reference": anchor.get("contig") or "",
         "remove_file": vp1_exclusions.FILENAME, "removed": taxa,
         "writable": writable,
@@ -4627,10 +4630,91 @@ def vp1_table_filter_remove_taxa(project: str, payload: Vp1FilterRemoveTaxaReque
     return {**out, "translated": {}}
 
 
+@app.get("/api/projects/{project}/vp1-table-filter/states")
+def vp1_table_filter_states(project: str, path: str = Query(...), site: str = Query(...)):
+    """What is called at one site of this table, and in how many rows.
+
+    A defining SNP is a position AND the base there, so the page has to offer
+    the bases that are actually there rather than let someone type one. They
+    are read from the table the user is looking at, so what is offered is what
+    is on screen."""
+    import openpyxl
+    ctx = _vp1_table_filter_target(project, path)
+    if not ctx.get("available"):
+        raise HTTPException(status_code=400, detail=ctx.get("reason") or "Not available")
+    table = Path(path).resolve()
+    want = (site or "").strip()
+    try:
+        wb = openpyxl.load_workbook(table, read_only=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"This table could not be read: {exc}")
+    try:
+        ws = wb.active
+        col = None
+        states: Dict[str, int] = {}
+        samples: Dict[str, int] = {}
+        for i, row in enumerate(ws.iter_rows(values_only=True)):
+            if i == 0:
+                for ci, v in enumerate(row):
+                    if v is not None and str(v).strip() == want:
+                        col = ci
+                        break
+                if col is None:
+                    raise HTTPException(status_code=400,
+                                        detail=f"{want} is not a column of this table.")
+                continue
+            if col >= len(row):
+                continue
+            v = row[col]
+            s = str(v).strip().upper() if v is not None else ""
+            if not s or s in ("-", "N", "X"):
+                continue
+            states[s] = states.get(s, 0) + 1
+            if len(row) > 1 and str(row[1] or "").strip() == "sample":
+                samples[s] = samples.get(s, 0) + 1
+    finally:
+        wb.close()
+    return {"site": want,
+            "states": [{"state": s, "rows": n, "samples": samples.get(s, 0)}
+                       for s, n in sorted(states.items(), key=lambda kv: (-kv[1], kv[0]))]}
+
+
+class Vp1GroupAddRequest(BaseModel):
+    path: str
+    position: str
+    state: str
+    group: str
+    rationale: str = ""
+    ignore_lock: bool = False
+
+
+@app.post("/api/projects/{project}/vp1-table-filter/add-group")
+def vp1_table_add_group(project: str, payload: Vp1GroupAddRequest):
+    """Define a group on this project's VP1 analysis by one defining SNP.
+
+    It writes a definition and nothing else: the next VP1 tables run adds that
+    group's own tables beside the run's, and leaves the run's tables, the
+    alignment and the tree exactly as they were."""
+    ctx = _vp1_table_filter_target(project, payload.path)
+    if not ctx.get("available"):
+        raise HTTPException(status_code=400, detail=ctx.get("reason") or "Not available")
+    if not ctx["writable"]:
+        raise HTTPException(status_code=403, detail=ctx["not_writable_reason"])
+    try:
+        out = vp1_groups.add(ctx["project_dir"], payload.group, payload.position,
+                             payload.state, payload.rationale, _current_os_user())
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    # The Step 2 answer carries the workbook column it wrote; a JSON file has
+    # none, and the page prints only what it is given.
+    return {**out, "column": "", "copied": 0}
+
+
 class Vp1FilterUndoRequest(BaseModel):
     path: str
     positions: List[str] = []
     taxa: List[str] = []
+    groups: List[str] = []
 
 
 @app.post("/api/projects/{project}/vp1-table-filter/undo")
@@ -4647,8 +4731,11 @@ def vp1_table_filter_undo(project: str, payload: Vp1FilterUndoRequest):
     for key, values in (("sites", payload.positions), ("taxa", payload.taxa)):
         if values:
             n += vp1_exclusions.remove(ctx["project_dir"], key, values)["removed"]
+    if payload.groups:
+        n += vp1_groups.remove(ctx["project_dir"], payload.groups)["removed"]
     taxa, sites = vp1_exclusions.summary(ctx["project_dir"])
-    return {"removed": n, "filename": vp1_exclusions.FILENAME, "sites": sites, "taxa": taxa}
+    return {"removed": n, "filename": vp1_exclusions.FILENAME, "sites": sites, "taxa": taxa,
+            "defining": vp1_groups.defining(ctx["project_dir"])}
 
 
 class SnpTableFilterAddRequest(BaseModel):

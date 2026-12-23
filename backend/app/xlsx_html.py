@@ -77,6 +77,10 @@ _VP1_SITE_RE = re.compile(r"^(?:nt|aa)\d+(?:\+\d+)?$")
 # the anchor position it follows (`AY593849:3300+2`). A site, but no place on
 # the anchor, so never an IGV target and never a locus.
 _VP1_INSERTION_RE = re.compile(r"^\S+:\d+\+\d+$")
+# A VP1 amino-acid column: residue <n> of VP1 on the anchor reference
+# (`MG983720:aa54`). A site and a place on a real genome, but a residue, so
+# never an IGV locus on its own — the resolver gives the codon per row.
+_VP1_AA_REF_RE = re.compile(r"^\S+:aa\d+$")
 
 
 def _site_header(value) -> str | None:
@@ -87,7 +91,8 @@ def _site_header(value) -> str | None:
     which only needs to know which columns hold calls."""
     s = str(value).strip() if value is not None else ""
     return s if s and (_LOCUS_RE.match(s) or _VP1_SITE_RE.match(s)
-                       or _VP1_INSERTION_RE.match(s)) else None
+                       or _VP1_INSERTION_RE.match(s)
+                       or _VP1_AA_REF_RE.match(s)) else None
 
 
 def _igv_locus(site: str) -> str | None:
@@ -1813,6 +1818,10 @@ def render_window(
         # handler can resolve a cell without any per-cell markup.
         "row_samples": row_samples,
         "loci": {str(k): v for k, v in positions.items() if _igv_locus(v)},
+        # Every site column's header, locus or not: the cleanup tools pick
+        # columns by their header, and a VP1 amino-acid column
+        # (`MG983720:aa54`) is a site with no IGV locus.
+        "sites": {str(k): v for k, v in positions.items()},
         "project": project or "",
     }
 
@@ -2222,6 +2231,9 @@ def render_filtered_window(
     loci = {str(new_idx): positions[orig]
             for new_idx, orig in enumerate(kept_cols, start=1)
             if orig in positions and _igv_locus(positions[orig])}
+    sites = {str(new_idx): positions[orig]
+             for new_idx, orig in enumerate(kept_cols, start=1)
+             if orig in positions}
     style_css = "".join(f".{cls}{{{style}}}" for style, cls in style_classes.items())
     return {
         "unlinked": sorted(unlinked),
@@ -2245,6 +2257,7 @@ def render_filtered_window(
         "kept_rows": kept_rows,
         "kept_cols": kept_cols,
         "loci": loci,
+        "sites": sites,
         "project": project or "",
         "igv_withheld": igv_withheld,
         "igv_withheld_stems": withheld_stems,
@@ -2465,7 +2478,11 @@ def view_controls(loci: dict, row_samples: "list[str]", site_note: str = "") -> 
     note = (f'<span class="xlsx-ctl-note">{html.escape(site_note)}</span>'
             if site_note else "")
     n = sum(1 for s in (row_samples or []) if s)
-    if not loci or n < 1:
+    # A VP1 table (site_note set) gets the bar too, loci or not: its amino-acid
+    # tables name residues, which are sites with no IGV locus, and they were
+    # taking the early return — so the aa table lost the identical-position
+    # toggle and the cleanup buttons that its nt twin had (2026-12-23).
+    if (not loci and not site_note) or n < 1:
         return note
     if n >= 2:
         title = (
@@ -2735,6 +2752,7 @@ def compose_page(window: dict, initial_rows: int = DEFAULT_INITIAL_ROWS,
         # Escaping "</" as "<\/" is inert inside a JS string (it means "/") and
         # cannot terminate the element; "<!--" is escaped for the same reason.
         loci_json=_json_for_script(window["loci"]),
+        sites_json=_json_for_script(window.get("sites") or {}),
         samples_json=_json_for_script(window["row_samples"]),
         table_kind=("vp1" if window.get("site_note") else "step2"),
         controls=view_controls(window.get("loci") or {},
@@ -2971,6 +2989,8 @@ def xlsx_to_html(
     loci_map = ({str(c): locus for c, locus in vtable["positions"].items()
                  if _igv_locus(locus)}
                 if aids_ok else {})
+    sites_map = ({str(c): site for c, site in vtable["positions"].items()}
+                 if aids_ok else {})
     samples_list = row_samples_full if aids_ok else []
 
     # The full-fidelity path styles every cell inline and gives each variant
@@ -2992,6 +3012,7 @@ def xlsx_to_html(
         available_cols=0,
         project=html.escape(project or "", quote=True),
         loci_json=json.dumps(loci_map),
+        sites_json=json.dumps(sites_map),
         samples_json=json.dumps(samples_list),
         table_kind=("vp1" if site_note else "step2"),
         controls=view_controls(loci_map, samples_list, site_note),
@@ -3364,6 +3385,13 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
 // the table resolves any cell from its position.
 (function() {{
   var LOCI = {loci_json};        // column index (1-based) -> "contig:pos"
+  // Every site column's header, whether or not it is an IGV locus: a VP1
+  // amino-acid column is `MG983720:aa54`, a residue on a real genome but no
+  // place IGV can go to. The cleanup tools pick columns by header, so they
+  // read this; IGV reads LOCI, which stays coordinates only.
+  var SITES = {sites_json};
+  // The header of site column c, for everything but IGV.
+  function siteAt(c) {{ return SITES[String(c)] || LOCI[String(c)] || ""; }}
   var SAMPLES = {samples_json};  // row index (0-based, incl. header) -> stem
   var PROJECT = "{project}";
   // "step2" for a vSNP3 comparison table, "vp1" for a VP1 tree run's
@@ -3461,7 +3489,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     var td = ev.target.closest ? ev.target.closest("td") : null;
     if (!td) return;
     var tr = td.parentNode;
-    if (tr.rowIndex === 0 && LOCI[String(td.cellIndex + 1)]) {{
+    if (tr.rowIndex === 0 && siteAt(td.cellIndex + 1)) {{
       if (!headerPick(td.cellIndex + 1, ev.shiftKey)) toggleMark(hlCols, td.cellIndex + 1);
     }} else if (td.cellIndex === 0 && SAMPLES[tr.rowIndex]) {{
       if (!samplePick(tr.rowIndex, ev.shiftKey)) toggleMark(hlRows, tr.rowIndex);
@@ -3477,7 +3505,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     if (!rows.length) return;
     var hdr = rows[0].cells;
     for (var c = markedCols; c < hdr.length; c++) {{
-      if (LOCI[String(c + 1)]) {{
+      if (siteAt(c + 1)) {{
         hdr[c].classList.add("xlsx-hl-target");
         hdr[c].title = headerTitle(c + 1);
       }}
@@ -3520,6 +3548,12 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   var fltRationale = "", fltLock = "";
   var picked = new Map();            // filter: column (1-based) -> locus
   var defCol = null, defName = "", defCopy = true;          // define
+  // VP1 define: the base that defines the group, and what is called at the
+  // picked site. A Step 2 defining SNP is a position in a workbook the run
+  // reads per group; a VP1 group is a position AND the base there, so the
+  // page offers the bases this table actually carries rather than taking one
+  // on trust.
+  var defState = "", defStates = null, defStatesFor = "", defStatesErr = "";
   var pickedRows = new Map();        // samples: row index -> {{stem, label}}
   var listedCols = [], listedRows = [];
   var fltStyle = document.createElement("style");
@@ -3528,18 +3562,24 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   var inGroup = none, inAll = none, removedSet = {{}};
   var MODE_TITLE = {{ filter: "Filter positions", define: "Add a defining SNP", samples: "Filter samples" }};
   if (IS_VP1) {{
-    MODE_TITLE.filter = "Leave positions out";
-    MODE_TITLE.samples = "Leave taxa out";
-    // The bar's buttons are written for a Step 2 table; on a VP1 table they
-    // do something else, so they say something else.
+    // The same three buttons, with the same names as on a Step 2 table.
+    // They named what the VP1 list does ("leave positions out", "leave taxa
+    // out") rather than what the user came looking for: someone
+    // who cleans up a vSNP table knows "filter positions" and "filter
+    // samples", and a second vocabulary for the same act helps nobody
+    // (Tod, 2026-12-23). What differs \u2014 the list is the project's, not the
+    // reference's \u2014 the panel says in full when it opens.
     if (fltBtn) {{
-      fltBtn.textContent = "Leave positions out\u2026";
-      fltBtn.title = "Pick site headers on this table and leave them out of "
+      fltBtn.title = "Pick site headers on this table and filter them out of "
         + "this project's VP1 tables. The alignment and the tree keep them.";
     }}
+    if (defBtn) {{
+      defBtn.title = "Click one site header on this table and name a group "
+        + "defined by the base there: this project's VP1 run then also writes "
+        + "that group's own tables, of the rows carrying it.";
+    }}
     if (smpBtn) {{
-      smpBtn.textContent = "Leave taxa out\u2026";
-      smpBtn.title = "Pick taxon names on this table \u2014 a sample, a lineage "
+      smpBtn.title = "Pick names on this table \u2014 a sample, a lineage "
         + "genome or a GenBank record \u2014 and drop them from this project's "
         + "VP1 alignment, tree and tables when it is next rebuilt.";
     }}
@@ -3589,14 +3629,14 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
 
   function listedWhy(c) {{
     if (!fltOn || fltMode !== "filter") return "";
-    var locus = LOCI[String(c)];
+    var locus = siteAt(c);
     if (!locus) return "";
     if (inAll(locus)) return "Already left out of every table (" + flt.all_name + ")";
     if (inGroup(locus)) return "Already in the " + flt.group + " filter";
     return "";
   }}
   function definesWhat(c) {{
-    var locus = LOCI[String(c)];
+    var locus = siteAt(c);
     return (flt && flt.defining && locus && flt.defining[locus]) || "";
   }}
   function rowRemoved(r) {{
@@ -3604,20 +3644,20 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   }}
   // A pick that would change nothing for the chosen target.
   function blocked(c) {{
-    var locus = LOCI[String(c)];
+    var locus = siteAt(c);
     if (!locus) return true;
     if (inAll(locus)) return true;
     return !(flt.is_all || fltToAll) && inGroup(locus);
   }}
   function headerTitle(c) {{
     if (fltOn && fltMode === "filter") {{
-      return listedWhy(c) || ("Click to pick " + LOCI[String(c)] + " for the filter. "
+      return listedWhy(c) || ("Click to pick " + siteAt(c) + " for the filter. "
         + "Shift-click picks every position from the last pick to here.");
     }}
     if (fltOn && fltMode === "define") {{
       var g = definesWhat(c);
-      return g ? LOCI[String(c)] + " already defines " + g
-               : "Click to make " + LOCI[String(c)] + " the new group's defining SNP";
+      return g ? siteAt(c) + " already defines " + g
+               : "Click to make " + siteAt(c) + " the new group's defining SNP";
     }}
     return "Click to colour this position";
   }}
@@ -3634,7 +3674,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     if (!rows.length) return;
     var hdr = rows[0].cells;
     for (var c = 0; c < hdr.length; c++) {{
-      if (LOCI[String(c + 1)]) hdr[c].title = headerTitle(c + 1);
+      if (siteAt(c + 1)) hdr[c].title = headerTitle(c + 1);
     }}
     for (var r = 1; r < rows.length; r++) {{
       if (SAMPLES[r] && rows[r].cells.length) rows[r].cells[0].title = sampleTitle(r);
@@ -3763,7 +3803,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     h.push(rationaleRow());
     var canAdd = cols.length && flt.writable && !fltBusy;
     h.push('<div class="flt-row"><button type="button" data-flt="add"' + (canAdd ? '' : ' disabled') + '>Add '
-      + cols.length + (IS_VP1 ? ' to the list left out'
+      + cols.length + (IS_VP1 ? ' to this project\u2019s VP1 filter list'
                               : ' to the ' + esc(toAll ? flt.all_name + ' filter (every group)' : flt.group + ' filter'))
       + '</button> '
       + '<button type="button" data-flt="clear"' + (cols.length && !fltBusy ? '' : ' disabled') + '>Clear picks</button> '
@@ -3778,13 +3818,22 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   }}
 
   function renderDefine(h) {{
-    var locus = defCol !== null ? LOCI[String(defCol)] : "";
+    var locus = defCol !== null ? siteAt(defCol) : "";
     h.push('<div class="flt-row"><strong>Add a defining SNP</strong><span>Click the position header '
-      + 'that defines the new group, then name the group.</span></div>');
+      + 'that defines the new group'
+      + (IS_VP1 ? ', pick the base that defines it, then name the group.' : ', then name the group.')
+      + '</span></div>');
+    if (IS_VP1) {{
+      h.push('<div class="flt-row xlsx-ctl-note">The definition belongs to this project&#39;s '
+        + 'VP1 analysis, not to a reference: the next VP1 tables run writes the group its own '
+        + 'tables &mdash; the rows carrying that base, and the sites that vary among them &mdash; '
+        + 'beside this run&#39;s. This run&#39;s own tables, the alignment and the tree do not change.</div>');
+    }}
     h.push(chipsRow(locus ? [chip("data-defcol", defCol, locus)] : [], "No position picked yet."));
+    if (IS_VP1 && locus) h.push(statesRow(locus));
     h.push('<div class="flt-row"><label for="xlsxDefName">New group name</label>'
       + '<input type="text" id="xlsxDefName" class="flt-why" placeholder="e.g. '
-      + esc((flt.group || "Group") + "X") + '" value="' + esc(defName) + '"></div>');
+      + esc(IS_VP1 ? "Group1" : ((flt.group || "Group") + "X")) + '" value="' + esc(defName) + '"></div>');
     var n = (flt.entries || []).length;
     if (!flt.is_all && n) {{
       h.push('<div class="flt-row"><label><input type="checkbox" id="xlsxDefCopy"' + (defCopy ? ' checked' : '')
@@ -3792,12 +3841,17 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
         + (n === 1 ? '' : 's') + '</label></div>');
     }}
     h.push(rationaleRow());
-    var canAdd = locus && defName.trim() && flt.writable && !fltBusy;
+    var canAdd = locus && defName.trim() && flt.writable && !fltBusy
+                 && (!IS_VP1 || defState);
     h.push('<div class="flt-row"><button type="button" data-flt="add"' + (canAdd ? '' : ' disabled') + '>Add group'
       + (defName.trim() ? ' ' + esc(defName.trim()) : '') + '</button> '
       + '<button type="button" data-flt="done">Done</button> '
-      + '<span class="xlsx-ctl-note">Adds a column to ' + esc(flt.file) + ' (reference ' + esc(flt.reference)
-      + '): row 1 the position, row 2 the name. The group gets its own tables the next time Step 2 runs.</span></div>');
+      + '<span class="xlsx-ctl-note">' + (IS_VP1
+          ? 'Writes the definition to ' + esc(flt.groups_file || "vp1_groups.json")
+            + ' in this project. The group gets its own tables the next time the VP1 tables are rebuilt.'
+          : 'Adds a column to ' + esc(flt.file) + ' (reference ' + esc(flt.reference)
+            + '): row 1 the position, row 2 the name. The group gets its own tables the next time Step 2 runs.')
+      + '</span></div>');
     if (!flt.writable) h.push('<div class="flt-row flt-status err">' + esc(flt.not_writable_reason) + '</div>');
     h.push(statusRow("Add"));
   }}
@@ -3865,6 +3919,43 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     renderFltStyle();
     retitle();
   }}
+  function statesRow(site) {{
+    if (defStatesFor !== site) {{ loadStates(site); return '<div class="flt-row"><span>Reading the calls at ' + esc(site) + '\u2026</span></div>'; }}
+    if (defStatesErr) return '<div class="flt-row flt-status err">' + esc(defStatesErr) + '</div>';
+    var st = defStates || [];
+    if (!st.length) return '<div class="flt-row flt-status err">Nothing is called at ' + esc(site) + ' in this table.</div>';
+    var h = ['<div class="flt-row"><span>Defined by</span> '];
+    st.forEach(function(e) {{
+      h.push('<label><input type="radio" name="xlsxDefState" value="' + esc(e.state) + '"'
+        + (defState === e.state ? ' checked' : '') + '> ' + esc(e.state) + ' <span class="xlsx-ctl-note">('
+        + e.rows + ' row' + (e.rows === 1 ? '' : 's')
+        + (e.samples ? ", " + e.samples + " of them your samples" : "") + ')</span></label> ');
+    }});
+    h.push('</div>');
+    return h.join("");
+  }}
+  function loadStates(site) {{
+    defStatesFor = site; defStates = null; defStatesErr = ""; defState = "";
+    fetch(fltApi + "/states?path=" + encodeURIComponent(TABLE_PATH) + "&site=" + encodeURIComponent(site),
+          {{ headers: {{ "Accept": "application/json" }} }})
+      .then(function(r) {{
+        return r.json().catch(function() {{ return {{}}; }}).then(function(d) {{
+          if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status));
+          return d;
+        }});
+      }})
+      .then(function(d) {{
+        if (defStatesFor !== site) return;
+        defStates = d.states || [];
+        // The minority state is nearly always the one a group is defined on,
+        // and it is last in the list the server sorts by how many rows carry
+        // it; nothing is picked for the user, who confirms either way.
+        if (defStates.length && !defState) defState = "";
+      }}, function(e) {{
+        if (defStatesFor === site) defStatesErr = "Could not read the calls at " + site + " (" + e.message + ").";
+      }})
+      .then(function() {{ if (fltMode === "define") renderPanel(); }});
+  }}
   function loadCtx() {{
     return fetch(fltApi + "?path=" + encodeURIComponent(TABLE_PATH), {{ headers: {{ "Accept": "application/json" }} }})
       .then(function(r) {{
@@ -3884,6 +3975,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   }}
   function clearPicks() {{
     picked.clear(); pickedRows.clear(); defCol = null; fltLast = null;
+    defState = ""; defStates = null; defStatesFor = ""; defStatesErr = "";
   }}
   function openMode(mode) {{
     stopBusy();
@@ -3914,7 +4006,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     if (fltMode === "define") {{
       fltStatus = ""; fltLock = "";
       var g = definesWhat(c);
-      if (g) fltStatus = LOCI[String(c)] + " already defines " + g + "; a position can define only one group.";
+      if (g) fltStatus = siteAt(c) + " already defines " + g + "; a position can define only one group.";
       else defCol = (defCol === c) ? null : c;
       renderFltStyle(); renderPanel();
       return true;
@@ -3948,16 +4040,16 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
       var lo = Math.min(fltLast, c), hi = Math.max(fltLast, c), hidden = {{}};
       (hiddenCols || []).forEach(function(k) {{ hidden[k] = true; }});
       for (var k = lo; k <= hi; k++) {{
-        if (LOCI[String(k)] && !hidden[k] && !blocked(k)) picked.set(k, LOCI[String(k)]);
+        if (siteAt(k) && !hidden[k] && !blocked(k)) picked.set(k, siteAt(k));
       }}
       fltLast = c;
     }} else if (picked.has(c)) {{
       picked.delete(c);
       fltLast = c;
     }} else if (blocked(c)) {{
-      fltStatus = LOCI[String(c)] + ": " + (listedWhy(c) || "already filtered") + ".";
+      fltStatus = siteAt(c) + ": " + (listedWhy(c) || "already filtered") + ".";
     }} else {{
-      picked.set(c, LOCI[String(c)]);
+      picked.set(c, siteAt(c));
       fltLast = c;
     }}
     renderFltStyle();
@@ -4020,14 +4112,20 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
         return msg;
       }});
     }} else if (fltMode === "define") {{
-      var locus = defCol !== null ? LOCI[String(defCol)] : "";
+      var locus = defCol !== null ? siteAt(defCol) : "";
       var name = defName.trim();
       if (!locus) {{ setStatus("Not added: click the position header that defines the group first.", true); return; }}
       if (!name) {{ setStatus("Not added: give the new group a name first.", true); return; }}
+      if (IS_VP1 && !defState) {{ setStatus("Not added: pick the base that defines the group first.", true); return; }}
       var copy = defCopy && !flt.is_all && (flt.entries || []).length > 0;
       save(fltApi + "/add-group", {{ path: TABLE_PATH, position: locus, group: name,
-                                    copy_filters: copy, ignore_lock: !!ignoreLock }}, function(d) {{
-        defName = "";
+                                    state: defState, copy_filters: copy,
+                                    ignore_lock: !!ignoreLock }}, function(d) {{
+        defName = ""; defState = ""; defStatesFor = "";
+        if (IS_VP1) {{
+          return "Added group " + d.group + ", defined by " + d.state + " at " + d.site
+            + ", to " + d.filename + ". It gets its own tables the next time the VP1 tables are rebuilt.";
+        }}
         return "Added group " + d.group + " defined by " + d.position + " (column " + d.column + " of "
           + d.filename + ")" + (d.filters ? ", with " + d.filters + " filter position" + (d.filters === 1 ? "" : "s")
           + " copied from " + d.filters_copied_from : "") + ". It gets its own tables the next time Step 2 runs.";
@@ -4089,6 +4187,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     }});
     fltBox.addEventListener("change", function(ev) {{
       if (ev.target.id === "xlsxDefCopy") {{ defCopy = ev.target.checked; return; }}
+      if (ev.target.name === "xlsxDefState") {{ defState = ev.target.value; renderPanel(); return; }}
       if (ev.target.name !== "xlsxFltTo") return;
       fltToAll = ev.target.value === "all";
       dropBlockedPicks();
@@ -4097,11 +4196,11 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
       renderPanel();
     }});
   }}
-  // A VP1 table has no defining-SNP groups: an alignment column defines no
-  // clade and there is no workbook to add a column to. Its other two tools
-  // write the project's own exclusion list instead (see fltApi above).
-  var MODE_BUTTONS = IS_VP1 ? [[fltBtn, "filter"], [smpBtn, "samples"]]
-                            : [[fltBtn, "filter"], [defBtn, "define"], [smpBtn, "samples"]];
+  // All three tools, on a VP1 table too: a VP1 group is defined by a base at
+  // a site exactly as a Step 2 group is, and gets its own tables
+  // (vp1_groups.json, bin/fmdv_vp1_tables.py). What differs is where the
+  // definition is kept, which the panel says.
+  var MODE_BUTTONS = [[fltBtn, "filter"], [defBtn, "define"], [smpBtn, "samples"]];
   if (fltBox && PROJECT && TABLE_PATH && (IS_VP1 || Object.keys(LOCI).length)) {{
     MODE_BUTTONS.forEach(function(p) {{
       if (!p[0]) return;

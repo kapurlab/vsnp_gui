@@ -29,7 +29,9 @@ lineage reference most of the run's samples were mapped to — so a site reads
 the way it does in a whole-genome table and can be quoted to another
 laboratory. See choose_anchor. Where no anchor can be found, and for a column
 the anchor has a gap at, the old `nt<pos>` alignment numbering is kept.
-Amino-acid columns stay `aa<k>`, codon k on the alignment frame.
+Amino-acid columns are `<contig>:aa<residue>`, a residue of VP1 on the same
+anchor, counted on the anchor's own reading frame; without an anchor they stay
+`aa<k>`, codon k on the first row's frame.
 Never fails the tree run: errors are written to vp1_tables.json.
 """
 from __future__ import annotations
@@ -251,6 +253,34 @@ def read_exclusions(project: Path) -> Tuple[List[str], List[str]]:
                 if isinstance(e, dict) and str(e.get(field) or "").strip()]
 
     return vals("taxa", "name"), vals("sites", "site")
+
+
+GROUPS = "vp1_groups.json"
+
+
+def read_groups(project: Path) -> List[Dict]:
+    """The groups this project defines on its VP1 analysis, each by one
+    defining SNP (backend/app/vp1_groups.py). Same matching rule as the
+    exclusion list: the site is matched as the header spells it, so a run
+    whose anchor moved reports the group unmatched rather than grouping on
+    some other position."""
+    try:
+        data = json.loads((project / GROUPS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict) or not isinstance(data.get("groups"), list):
+        return []
+    out = []
+    for g in data["groups"]:
+        if not isinstance(g, dict):
+            continue
+        name = str(g.get("name") or "").strip()
+        site = str(g.get("site") or "").strip()
+        state = str(g.get("state") or "").strip().upper()
+        if name and site and len(state) == 1:
+            out.append({"name": name, "site": site, "state": state,
+                        "why": str(g.get("why") or "")})
+    return out
 
 
 def newick_leaves(text: str) -> List[str]:
@@ -674,10 +704,51 @@ def main() -> int:
                     else:
                         base = f"nt{pos_of_col[ci]}"
                     return base if on_scale.get(ci) else f"{base}+{ins_of_col[ci]}"
+            elif anchor:
+                # Residues of the ANCHOR's VP1 protein, so a column can be
+                # quoted the way the FMDV literature quotes one ("VP1 residue
+                # 140 of MG983720") and looked up on that GenBank genome, just
+                # as the nt columns can. Two things follow from counting on the
+                # anchor rather than on the alignment:
+                #   * the reading frame is the anchor's own. Framing on the
+                #     first row in tree order, as this did, put every codon out
+                #     of step whenever that row carried an indel that is not a
+                #     multiple of three — and which row comes first changes
+                #     when one neighbour comes or goes.
+                #   * a column another row inserts INSIDE one of the anchor's
+                #     codons belongs to that codon; it is not a residue of its
+                #     own, because the anchor has none there.
+                # A row with other than three bases in a codon's columns reads
+                # X (part called) or "-" (nothing there), never a guess.
+                srow = aln[scale_row]
+                groups: List[Tuple[int, List[int]]] = []
+                cur: List[int] = []
+                nb = res = 0
+                for ci in range(L):
+                    cur.append(ci)
+                    if srow[ci] != "-":
+                        nb += 1
+                        if nb == 3:
+                            res += 1
+                            groups.append((res, cur))
+                            cur, nb = [], 0
+                if cur and any(srow[c] != "-" for c in cur):
+                    res += 1                      # a trailing partial codon
+                    groups.append((res, cur))
+                seqs = {}
+                for n in rows_names:
+                    s_ = aln[n]
+                    aa = []
+                    for _r, cols in groups:
+                        cod = "".join(s_[c] for c in cols if s_[c] != "-")
+                        aa.append("-" if not cod else
+                                  ("X" if len(cod) != 3 or "N" in cod else CODON.get(cod, "X")))
+                    seqs[n] = "".join(aa)
+                ncol = len(groups)
+                def site_name(ci): return f"{anchor['contig']}:aa{groups[ci][0]}"
             else:
-                # translate each row's ungapped sequence; then re-gap by codon against the first row
-                # simple approach: translate aligned sequence codon by codon on the alignment frame
-                # of the first row (its first base is codon position 1).
+                # No anchor (a run whose reference could not be found): codons
+                # on the alignment frame of the first row, as before.
                 seqs = {}
                 for n in rows_names:
                     s_ = aln[n]
@@ -712,7 +783,47 @@ def main() -> int:
                 header = ["taxon", "lineage / country / year"] + [site_name(ci) for ci in cols]
                 rows = [[n, label(n)] + [seqs[n][ci] for ci in cols] for n in rows_names]
                 return header, rows
-            return variable, cascade, table
+            def group_table(members: List[str], order: str):
+                """One defined group's table: its rows, and the sites that vary
+                WITHIN them. A group of one still gets a table — of no varying
+                sites — rather than nothing, so a definition that caught a
+                single sample says so."""
+                cols = [ci for ci in range(ncol)
+                        if len({seqs[n][ci] for n in members
+                                if seqs[n][ci] not in "-NX"}) > 1]
+                if order == "cascade":
+                    def mino(ci):
+                        col = [seqs[n][ci] for n in members if seqs[n][ci] not in "-NX"]
+                        if not col:
+                            return 0
+                        top = max(set(col), key=col.count)
+                        return len(col) - col.count(top)
+                    cols = sorted(cols, key=lambda ci: (-mino(ci), ci))
+                cols = [ci for ci in cols if site_name(ci) not in excluded_sites]
+                header = ["taxon", "lineage / country / year"] + [site_name(ci) for ci in cols]
+                rows = [[n, label(n)] + [seqs[n][ci] for ci in cols] for n in members]
+                return header, rows
+
+            return variable, cascade, table, seqs, site_name, ncol, group_table
+
+        def numbering_for(level: str) -> str:
+            if not anchor:
+                return numbering
+            if level == "nt":
+                return numbering
+            return (f"Site columns are residues of VP1 on {anchor['contig']} — "
+                    f"{anchor['why']} — written <contig>:aa<residue>, so a "
+                    f"residue can be quoted to anyone and looked up on that "
+                    f"GenBank genome. Residue 1 is the first residue of VP1, "
+                    f"whose codon starts at {anchor['start']}; residue r is "
+                    f"the bases {anchor['start']}+3(r-1) onward. The reading "
+                    f"frame is {anchor['contig']}'s own, and a base another "
+                    f"row inserts inside one of its codons belongs to that "
+                    f"codon rather than making a residue of its own. A row "
+                    f"with only part of a codon called reads X. Rows mapped "
+                    f"to another lineage reference keep their own "
+                    f"coordinates: the table page gives each cell's own "
+                    f"codon on its own reference.")
 
         if anchor:
             numbering = (f"Site columns are positions on {anchor['contig']} — "
@@ -729,12 +840,15 @@ def main() -> int:
             numbering = (f"Numbering is {scale_row}'s VP1, 1-based, gaps removed: "
                          f"no reference could be anchored for this run, so the "
                          f"columns are alignment positions, not genome coordinates.")
-        note = (f"VP1 sites that vary among the samples and their neighbourhoods (records within {a.near}% of each "
-                f"sample's nearest, at most {a.cap}). Rows in tree order. {numbering} "
-                f"A cell that matches the first sample (in tree order) is near-white; only differences carry colour (vsnp3's scheme). Sample rows are bold. Written by fmdv_vp1_tables.py.")
+        def note_for(level: str) -> str:
+            return (f"VP1 sites that vary among the samples and their neighbourhoods (records within {a.near}% of each "
+                    f"sample's nearest, at most {a.cap}). Rows in tree order. {numbering_for(level)} "
+                    f"A cell that matches the first sample (in tree order) is near-white; only differences carry colour (vsnp3's scheme). Sample rows are bold. Written by fmdv_vp1_tables.py.")
         counts = {}
+        built = {lv: build(lv) for lv in ("nt", "aa")}
         for level in ("nt", "aa"):
-            variable, cascade, table = build(level)
+            note = note_for(level)
+            variable, cascade, table, _seqs, _name, _ncol, _gt = built[level]
             h, r = table(variable)
             write_xlsx(vp1 / f"VP1_sorted_table_{level}.xlsx", h, r, note + f" Sorted: {level} sites in VP1 order.", level)
             h, r = table(cascade)
@@ -743,6 +857,46 @@ def main() -> int:
             counts[level] = {"rows": len(rows_names), "variable_sites": len(variable)}
             summary["files"][f"sorted_{level}"] = str(vp1 / f"VP1_sorted_table_{level}.xlsx")
             summary["files"][f"cascade_{level}"] = str(vp1 / f"VP1_cascade_table_{level}.xlsx")
+        # Groups this project defines, each by one defining SNP: the rows
+        # carrying that base at that site get their own tables, of the sites
+        # that vary within them. This is vSNP3's defining-SNP idea on the VP1
+        # analysis, which has no reference workbook to hold it, so the
+        # definition is the project's (backend/app/vp1_groups.py). It adds
+        # tables and changes none: the run's own tables, the alignment and the
+        # tree are exactly what they would be without any group.
+        group_recs = []
+        for g in read_groups(project):
+            rec = {"name": g["name"], "site": g["site"], "state": g["state"],
+                   "why": g["why"], "members": [], "samples": [], "files": {},
+                   "matched": False, "level": ""}
+            for lv in ("nt", "aa"):
+                _v, _c, _t, seqs_l, name_l, ncol_l, _g = built[lv]
+                hit = next((ci for ci in range(ncol_l) if name_l(ci) == g["site"]), None)
+                if hit is None:
+                    continue
+                rec["matched"] = True
+                rec["level"] = lv
+                rec["members"] = [n for n in rows_names if seqs_l[n][hit] == g["state"]]
+                break
+            rec["samples"] = [n for n in rec["members"] if n in samples]
+            if rec["matched"] and rec["members"]:
+                for lv in ("nt", "aa"):
+                    _v, _c, _t, _s, _n, _nc, gtab = built[lv]
+                    gnote = (f"Group {g['name']} of this project's VP1 analysis: the "
+                             f"{len(rec['members'])} rows with {g['state']} at "
+                             f"{g['site']}, and the {lv} sites that vary among them. "
+                             f"Defined in {GROUPS}"
+                             + (f": {g['why']}. " if g['why'] else ". ")
+                             + note_for(lv))
+                    for kind in ("sorted", "cascade"):
+                        h, r = gtab(rec["members"], kind)
+                        out = vp1 / f"VP1_{g['name']}_{kind}_table_{lv}.xlsx"
+                        write_xlsx(out, h, r, gnote, lv)
+                        rec["files"][f"{kind}_{lv}"] = str(out)
+                        summary["files"][f"group_{g['name']}_{kind}_{lv}"] = str(out)
+            group_recs.append(rec)
+        summary["groups"] = group_recs
+        summary["groups_file"] = GROUPS if group_recs else ""
         # The anchor goes on the record: the table page reads it to take a
         # column back to each row's own reference (app/vp1_sites.py), and a
         # reader needs to know what the headers count on.

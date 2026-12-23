@@ -77,6 +77,37 @@ def read_fasta(path: Path) -> List[Tuple[str, str]]:
     return out
 
 
+def alignment_stats(aligned: Path) -> Dict:
+    """How much of the alignment each sequence actually covers.
+
+    A VP1 tree can carry hundreds of leaves, and the fair question about one
+    that size is not how many taxa it has but how much sequence they share
+    (Tod, 2026-12-23: "are you getting to a point where the VP1 is only going
+    to have like 40% alignment?"). So the run measures it: the columns, how
+    much of them the typical sequence has, and how many columns only a handful
+    of sequences occupy — the ragged ends and odd slices that stretch an
+    alignment without adding comparable sequence. The numbers go on the record
+    and onto the screen; nothing is dropped on their account.
+    """
+    try:
+        seqs = [s for _n, s in read_fasta(aligned)]
+    except OSError:
+        return {}
+    if not seqs:
+        return {}
+    L = max(len(s) for s in seqs)
+    cov = sorted(sum(1 for c in s if c != "-") / L for s in seqs)
+    mid = cov[len(cov) // 2]
+    occ = [sum(1 for s in seqs if i < len(s) and s[i] != "-") / len(seqs) for i in range(L)]
+    core = sum(1 for o in occ if o >= 0.95)
+    sparse = sum(1 for o in occ if o < 0.05)
+    return {"taxa": len(seqs), "columns": L,
+            "shared_columns": core,          # held by 95% of the sequences
+            "sparse_columns": sparse,        # held by fewer than 5%
+            "median_coverage": round(mid * 100, 1),
+            "lowest_coverage": round(cov[0] * 100, 1)}
+
+
 def serotype_of(safe_name: str) -> str:
     """SAT1-I_KM268899 -> SAT1; ASIA1-ASIA-Sindh-08_KM268898 -> ASIA1."""
     return safe_name.split("-", 1)[0].split("_", 1)[0].upper()
@@ -561,6 +592,7 @@ def main() -> int:
         _err(f"vp1_tree: mafft failed, see {log}")
         return 1
 
+    stats = alignment_stats(aligned)
     method, model_used, nwk = build_tree(aligned, out_dir, log, a.threads, bootstraps, model)
     if nwk is None:
         write_run_metadata("failed", error="no tree builder succeeded")
@@ -578,7 +610,7 @@ def main() -> int:
                           "neighbours": a.neighbours, "collapse_identical": not a.no_collapse, "kmer": KMER},
         "aligner": "mafft --auto", "tree": method, "tree_mode": a.mode, "tree_model": model_used,
         "bootstraps": bootstraps, "threads": a.threads,
-        "alignment": str(aligned), "newick": str(tre),
+        "alignment": str(aligned), "alignment_stats": stats, "newick": str(tre),
         "excluded_taxa": sorted(dropped), "exclusions_file": EXCLUSIONS if excluded else "",
     }
     (out_dir / "vp1_tree.json").write_text(json.dumps(summary, indent=1))

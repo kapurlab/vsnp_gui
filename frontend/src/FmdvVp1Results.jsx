@@ -262,6 +262,28 @@ export default function FmdvVp1Results({
                 Published sequences are labelled <b>lineage | country | year | accession</b>; your own samples keep
                 their own names and are highlighted when the viewer opens.
               </p>
+              {/* What the whole tree is made of, and how much sequence its
+                  leaves actually share. A tree of several hundred leaves looks
+                  like a tree that got away from someone; the honest answer is
+                  that it is a chosen set, and that the figure to judge it by is
+                  how much of VP1 the leaves have in common (Tod, 2026-12-23). */}
+              <p className="vp1-use">
+                Every sequence is {info?.samples_included?.length ?? 0} of your samples,{" "}
+                {info?.panel_sequences ?? 0} lineage genomes and the rest published VP1 records of this
+                serotype: up to {info?.context_rules?.per_topotype ?? 0} per topotype chosen to span its range,
+                plus each sample&apos;s {info?.context_rules?.neighbours ?? 0} nearest. Identical sequences
+                collapse to one. VP1_context_selection.tsv says why each record is there.
+                {info?.alignment_stats?.columns ? (
+                  ` The alignment is ${info.alignment_stats.columns} columns, of which `
+                  + `${info.alignment_stats.shared_columns} are held by 95% of the sequences; the typical `
+                  + `sequence covers ${info.alignment_stats.median_coverage}% of the columns and the thinnest `
+                  + `${info.alignment_stats.lowest_coverage}%. VP1 is about 640 bases, so a figure near 67% `
+                  + `means the sequences share VP1 and a few records stretch the alignment past it — `
+                  + `${info.alignment_stats.sparse_columns} columns are held by fewer than 5% of them. `
+                  + `Those columns carry almost no comparison; a tree is only as good as the sequence its `
+                  + `leaves share, not as good as the number of leaves.`
+                ) : ""}
+              </p>
               <p className="vp1-use">
                 Built with {info?.tree || "RAxML"}{info?.tree_model ? ` under ${info.tree_model}` : ""} from a {info?.aligner || "mafft"} alignment, {info?.bootstraps ?? 100} bootstraps{info?.tree_mode ? ` (the ${info.tree_mode} run)` : ""}.
                 {tables?.neighbourhood_tree ? ` The thinned tree shows ${tables.neighbourhood_tree.leaves} of ${tables.neighbourhood_tree.full_tree_leaves} sequences: ${tables.neighbourhood_tree.samples} of your samples, ${tables.neighbourhood_tree.neighbourhood} close relatives and ${tables.neighbourhood_tree.lineage_representatives} stand-ins for the other lineages. Branch lengths are the full tree's.` : ""}
@@ -388,6 +410,15 @@ export default function FmdvVp1Results({
               {tables.counts[sitesLevel]?.rows} sequences (your samples and their relatives, in tree order),{" "}
               {tables.counts[sitesLevel]?.variable_sites} positions that differ.
               {tables.anchor ? ` Positions are numbered on ${tables.anchor.contig}, ${tables.anchor.why}.` : ""}
+              {/* Why this table is far shorter than the tree beside it. The two
+                  answer different questions, and a reader who does not know
+                  that reads the table as a tree that lost most of its leaves. */}
+              {info?.alignment_stats?.taxa
+                ? ` The tree has ${info.alignment_stats.taxa} sequences; this table has the `
+                  + `${tables.counts[sitesLevel]?.rows} around your samples, because a table of every `
+                  + `sequence would be positions no two of your samples differ at. Open a clade in the `
+                  + `tree viewer for that clade's own table.`
+                : ""}
             </p>
           ) : null}
           {/* What this project leaves out of its VP1 analysis, and anything on
@@ -400,6 +431,34 @@ export default function FmdvVp1Results({
               {" "}and {tables.excluded_taxa?.length || 0} taxon
               {(tables.excluded_taxa?.length || 0) === 1 ? "" : "s"}.
             </p>
+          ) : null}
+          {/* Groups this project defines by a defining SNP. Each is a table of
+              its own, of the rows carrying that base, so a big lineage can be
+              split into the subgroups a reader asked the data for. A group the
+              run could not match is said so outright, never passed over. */}
+          {tables?.groups?.length ? (
+            <div className="vp1-hint" style={{ marginTop: 0 }}>
+              Groups defined in this project{"\u2019"}s {tables.groups_file || "vp1_groups.json"}:
+              <ul style={{ margin: "0.2em 0 0 1.1em", padding: 0 }}>
+                {tables.groups.map((g) => {
+                  const f = fileByName(`VP1_${g.name}_${sitesKind}_table_${sitesLevel}.xlsx`);
+                  return (
+                    <li key={g.name}>
+                      <b>{g.name}</b>: {g.state} at {g.site} —{" "}
+                      {g.matched
+                        ? `${g.members?.length || 0} row${(g.members?.length || 0) === 1 ? "" : "s"}${
+                            g.samples?.length ? `, ${g.samples.length} of them your samples` : ", none of them your samples"}`
+                        : "not a position of this run, so no table was written"}
+                      {g.why ? ` (${g.why})` : ""}
+                      {f ? <>
+                        {" "}<button className="ghost" onClick={() => previewXlsx(f.path)} title={`Open ${g.name}'s table`}>Open</button>
+                        {" "}<button className="ghost" onClick={() => downloadOutput(f.path, f.download_name)} title={`Download ${g.name}'s table`}>Download</button>
+                      </> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           ) : null}
           {tables?.excluded_sites_unmatched?.length ? (
             <p className="vp1-hint vp1-warn" style={{ marginTop: 0 }}>

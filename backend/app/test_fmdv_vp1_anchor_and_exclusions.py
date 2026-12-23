@@ -61,6 +61,16 @@ T = load("fmdv_vp1_tables")
 TREE = load("fmdv_vp1_tree")
 
 
+def _raises(fn) -> bool:
+    """True when the call is refused — a refusal is behaviour, so it is pinned
+    like any other."""
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
+
+
 def check(label, cond):
     global FAILED
     if cond:
@@ -82,7 +92,10 @@ _BODY = "ACGTACGTAC" * 36          # 360 columns
 ALN = {
     REF:            "ACG" + "-" + _BODY,
     "S1":           "ACA" + "T" + _BODY[:50] + "G" + _BODY[51:],
-    "S2":           "ACG" + "A" + _BODY[:80] + "T" + _BODY[81:],
+    # The second substitution changes the residue as well as the base: the
+    # amino-acid table needs a residue that varies, and in a repeating body
+    # most single changes come out synonymous.
+    "S2":           "ACG" + "A" + _BODY[:80] + "TT" + _BODY[82:],
     "L2_MH053336":  "ACG" + "T" + _BODY[:50] + "G" + _BODY[51:80] + "T" + _BODY[81:],
 }
 
@@ -197,6 +210,89 @@ def main() -> int:
     bare = header_of(vp13 / "VP1_sorted_table_nt.xlsx")[2:]
     check("and the headers are nt<pos> as before",
           all(str(h).startswith("nt") for h in bare) and len(set(bare)) == len(bare))
+
+    print("[an amino-acid column is a residue of VP1 on the same reference]")
+    # "when you see the amino acid equivalent of that, it just shows AA...
+    # they need to know what that actual GenBank number is" (Tod, 2026-12-23).
+    aa_head = header_of(vp1 / "VP1_sorted_table_aa.xlsx")[2:]
+    check("every residue column names the anchor",
+          aa_head and all(str(h).startswith(f"{CONTIG}:aa") for h in aa_head))
+    check("and no two share a name", len(set(aa_head)) == len(aa_head))
+    # The anchor carries a gap at alignment column 4, so framing on the
+    # alignment (or on the first row) would put every codon after it out of
+    # step with the protein this reference actually encodes.
+    anchor_seq = ALN[REF].replace("-", "")
+
+    def codon(res):
+        return anchor_seq[3 * (res - 1):3 * res]
+
+    wsx = openpyxl.load_workbook(vp1 / "VP1_sorted_table_aa.xlsx", read_only=True).active
+    rows_x = list(wsx.iter_rows(values_only=True))
+    anchor_row = next(r for r in rows_x[1:] if r[0] == REF)
+    frame_ok = True
+    for ci, h in enumerate(rows_x[0][2:], start=2):
+        res = int(str(h).split(":aa")[1])
+        want = T.CODON.get(codon(res), "X")
+        if anchor_row[ci] != want:
+            frame_ok = False
+    check("the anchor's own row reads as a straight translation of its VP1, "
+          "so the frame is the anchor's and not the alignment's", frame_ok)
+    aa_site = aa_head[0]
+    m_aa = vp1_sites.for_table(vp1 / "VP1_sorted_table_aa.xlsx", project)
+    hit_aa = m_aa.resolve("S1", aa_site)
+    res_n = int(str(aa_site).split(":aa")[1])
+    check("a residue column resolves to that codon on the sample's own reference",
+          hit_aa is not None and hit_aa[0].startswith(f"{CONTIG}:")
+          and "-" in hit_aa[0] and f"residue {res_n}" in hit_aa[1])
+    check("the page's note says a residue is a place on the genome too",
+          "aa<residue>" in m_aa.note())
+
+    print("[a project defines a group by one defining SNP]")
+    import vp1_groups  # noqa: E402
+    gsite = f"{CONTIG}:{VP1_START + 2}"
+    state = str(openpyxl.load_workbook(vp1 / "VP1_sorted_table_nt.xlsx",
+                                       read_only=True).active.cell(
+        row=2, column=3 + header_of(vp1 / "VP1_sorted_table_nt.xlsx")[2:].index(gsite)).value)
+    added = vp1_groups.add(project, "GroupA", gsite, state, "splitting the lineage", "tester")
+    check("the definition goes in the project's own file",
+          added["filename"] == "vp1_groups.json" and (project / "vp1_groups.json").is_file())
+    check("one position defines one group",
+          _raises(lambda: vp1_groups.add(project, "GroupB", gsite, state, "", "tester")))
+    check("and a name is used once",
+          _raises(lambda: vp1_groups.add(project, "groupa", f"{CONTIG}:{VP1_START}", state, "", "tester")))
+    check("a defining SNP is one base",
+          _raises(lambda: vp1_groups.add(project, "GroupC", f"{CONTIG}:{VP1_START}", "AC", "", "tester")))
+    check("the table page is told which site defines what",
+          vp1_groups.defining(project) == {gsite: "GroupA"})
+    summary = run_tables(run, lib)
+    g = summary["groups"][0]
+    check("the run matches the group and says who is in it",
+          g["matched"] and g["members"] and all(
+              str(openpyxl.load_workbook(vp1 / "VP1_sorted_table_nt.xlsx", read_only=True).active.cell(
+                  row=2 + summary["rows"].index(n),
+                  column=3 + header_of(vp1 / "VP1_sorted_table_nt.xlsx")[2:].index(gsite)).value) == state
+              for n in g["members"]))
+    check("the group gets its own tables, at both levels",
+          all((vp1 / f"VP1_GroupA_{k}_table_{lv}.xlsx").is_file()
+              for k in ("sorted", "cascade") for lv in ("nt", "aa")))
+    ghead = header_of(vp1 / "VP1_GroupA_cascade_table_nt.xlsx")
+    grows = list(openpyxl.load_workbook(vp1 / "VP1_GroupA_cascade_table_nt.xlsx",
+                                        read_only=True).active.iter_rows(values_only=True))
+    check("of its rows alone, and of the sites that vary WITHIN them",
+          len(grows) - 1 == len(g["members"])
+          and gsite not in ghead[2:])
+    check("the run's own tables are untouched by the group",
+          len(header_of(vp1 / "VP1_cascade_table_nt.xlsx")) > len(ghead))
+    check("a group's table is still a VP1 table to the page",
+          vp1_sites.TABLE_RE.match("VP1_GroupA_cascade_table_nt.xlsx") is not None)
+    vp1_groups.add(project, "Nowhere", f"{CONTIG}:999999", "A", "", "tester")
+    summary = run_tables(run, lib)
+    missed = [x for x in summary["groups"] if x["name"] == "Nowhere"][0]
+    check("a group whose site this run has no column for is reported, not passed over",
+          missed["matched"] is False and not missed["members"])
+    vp1_groups.remove(project, ["GroupA", "Nowhere"])
+    summary = run_tables(run, lib)
+    check("undefining the groups leaves the run as it was", summary["groups"] == [])
 
     print("[the project leaves a site out]")
     site = f"{CONTIG}:{VP1_START + 2}"

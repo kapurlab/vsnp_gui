@@ -11865,7 +11865,13 @@ export default function App() {
                   // were being used as a reference (Ames HPC, 2026-11-20).
                   ? "Start here: what each sample is — its serotype, topotype and lineage — and where it sits among published FMDV strains. Each sample's VP1 gene is compared against thousands of published VP1 sequences; the closest matches name the strain and go into a family tree with it. No reference is chosen and nothing is mapped: this works across serotypes. Genome SNPs, on the next tab, is the finer comparison for samples already known to share one lineage."
                   : step2Mode === "build"
-                  ? "The normal path: this project's own samples, plus any reference database you want them compared against."
+                  ? (fmdvOn
+                      // Why the whole genome, when FMDV typing is done on VP1:
+                      // VP1 names the strain, the rest of the genome separates
+                      // samples the strain name cannot (Tod, 2026-12-23 — "it
+                      // sounded like all the SNPs are in the VP1").
+                      ? "This project's own samples compared on one lineage reference, at every position of the genome — not VP1 alone. VP1 is where serotype, topotype and lineage are defined, and is the comparable unit across laboratories, but differences are spread over the whole genome, and it is those that separate samples of one lineage from each other. Add any reference database you want them compared against."
+                      : "The normal path: this project's own samples, plus any reference database you want them compared against.")
                   : `Paste sample names to compare just those samples out of this project — optionally alongside the reference databases ticked on the ${fmdvOn ? "Genome SNPs: this project" : "Compare this project"} tab.`}
               </p>
             </div>

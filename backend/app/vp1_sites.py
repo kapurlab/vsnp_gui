@@ -26,13 +26,21 @@ from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 ALIGNED = "VP1_aligned.fasta"
-TABLE_RE = re.compile(r"^VP1_(?:sorted|cascade)_table_(nt|aa)\.xlsx$")
+# The run's own tables, and a defined group's (`VP1_<group>_cascade_table_nt`,
+# written by fmdv_vp1_tables.py for each group in the project's vp1_groups.json).
+# A group's table is the same table over fewer rows: the same sites, the same
+# anchor, so the same site map and the same cleanup tools.
+TABLE_RE = re.compile(r"^VP1_(?:[A-Za-z0-9][A-Za-z0-9._-]{0,39}_)?"
+                      r"(?:sorted|cascade)_table_(nt|aa)\.xlsx$")
 HEADER_RE = re.compile(r"\bVP1\s+(\S+?):(\d+)-(\d+)\b")
 SITE_RE = re.compile(r"^(nt|aa)(\d+)$")
 # A site column named on the anchor reference: `<contig>:<position>`, which is
 # what fmdv_vp1_tables.py writes once it can anchor a run (see its
 # choose_anchor). The contig may be anything but whitespace, as in a VCF.
 ANCHOR_SITE_RE = re.compile(r"^(\S+):(\d+)$")
+# The same for an amino-acid table: `<contig>:aa<residue>`, residue r of VP1 on
+# the anchor, counted on the anchor's own frame (fmdv_vp1_tables.py).
+ANCHOR_AA_RE = re.compile(r"^(\S+):aa(\d+)$")
 TABLES_JSON = "vp1_tables.json"
 
 
@@ -120,6 +128,12 @@ class Vp1Sites:
         m = SITE_RE.match(s)
         if m:
             return m.group(1), int(m.group(2))
+        r = ANCHOR_AA_RE.match(s)
+        if r and self.anchor and r.group(1) == self.anchor["contig"]:
+            # Residue r of the anchor's VP1: its codon is the anchor's own
+            # bases 3r-2, 3r-1, 3r, wherever the alignment put them.
+            k = int(r.group(2))
+            return ("aa_ref", k) if k > 0 else None
         a = ANCHOR_SITE_RE.match(s)
         if a and self.anchor and a.group(1) == self.anchor["contig"]:
             pos = int(a.group(2)) - int(self.anchor["start"]) + 1
@@ -136,6 +150,9 @@ class Vp1Sites:
         level, k = m
         if level == "nt":
             cols = [self.col_of_pos.get(k)]
+        elif level == "aa_ref":
+            cols = [self.col_of_pos.get(3 * k - 2), self.col_of_pos.get(3 * k - 1),
+                    self.col_of_pos.get(3 * k)]
         else:
             cols = [3 * (k - 1), 3 * (k - 1) + 1, 3 * (k - 1) + 2]
         cols = [c for c in cols if c is not None and 0 <= c < len(row) and row[c] != "-"]
@@ -153,7 +170,14 @@ class Vp1Sites:
             last = cols[-1]
             span_len = sum(1 for ch in row[first:last + 1] if ch != "-")
             locus = f"{contig}:{pos}-{pos + span_len - 1}"
-            what = f"VP1 codon {k} of {sample}, bases {offset} to {offset + span_len - 1}"
+            if level == "aa_ref":
+                # The residue is numbered on the anchor; this cell is the
+                # codon that lines up with it in THIS row, whose own residue
+                # number can differ where the rows carry indels.
+                what = (f"VP1 residue {k} of {self.anchor['contig']}: "
+                        f"bases {offset} to {offset + span_len - 1} of {sample}")
+            else:
+                what = f"VP1 codon {k} of {sample}, bases {offset} to {offset + span_len - 1}"
         where = f"{locus} on its reference {ref}" if ref else f"{locus} on its reference"
         note = (f"{what}: {where}"
                 + ("" if exact else " (within a few bases: the sample's VP1 length differs from the span its header gives)"))
@@ -167,10 +191,13 @@ class Vp1Sites:
         226th base of one row's VP1 and reads like a coordinate without being
         one, so the line says that outright (2026-12-23)."""
         if self.anchor:
-            return (f"Site columns are positions on {self.anchor['contig']} "
+            return (f"Site columns are places on {self.anchor['contig']} "
                     f"\u2014 {self.anchor.get('why') or 'the anchor reference'} "
                     f"\u2014 so a site can be quoted and looked up on that "
-                    f"GenBank genome. A column named nt<n> is an insertion "
+                    f"GenBank genome: a base position on the nucleotide "
+                    f"tables, and <contig>:aa<residue>, a residue of VP1 on "
+                    f"that genome, on the amino acid ones. A column named "
+                    f"nt<n> is an insertion "
                     f"relative to it and has no position there. Hover a "
                     f"sample's coloured cell for the same site on that "
                     f"sample's own reference, which differs for a sample on "

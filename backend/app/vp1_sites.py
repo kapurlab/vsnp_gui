@@ -20,6 +20,7 @@ set records) have no reads here and are left alone.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from pathlib import Path
 from typing import Dict, Optional, Tuple
@@ -28,6 +29,11 @@ ALIGNED = "VP1_aligned.fasta"
 TABLE_RE = re.compile(r"^VP1_(?:sorted|cascade)_table_(nt|aa)\.xlsx$")
 HEADER_RE = re.compile(r"\bVP1\s+(\S+?):(\d+)-(\d+)\b")
 SITE_RE = re.compile(r"^(nt|aa)(\d+)$")
+# A site column named on the anchor reference: `<contig>:<position>`, which is
+# what fmdv_vp1_tables.py writes once it can anchor a run (see its
+# choose_anchor). The contig may be anything but whitespace, as in a VCF.
+ANCHOR_SITE_RE = re.compile(r"^(\S+):(\d+)$")
+TABLES_JSON = "vp1_tables.json"
 
 
 def _read_fasta(path: Path) -> Dict[str, str]:
@@ -54,10 +60,18 @@ def _read_fasta(path: Path) -> Dict[str, str]:
 class Vp1Sites:
     """The site-to-reference map of one VP1 table."""
 
-    def __init__(self, aligned: Path, step1_dir: Path, scale_row: str):
+    def __init__(self, aligned: Path, step1_dir: Path, scale_row: str,
+                 anchor: Optional[Dict] = None):
         self.aligned = aligned
         self.step1_dir = step1_dir
         self.rows = _read_fasta(aligned)
+        # The anchor the table's headers are named on, when it has one:
+        # {"row", "contig", "start", ...} from vp1_tables.json. Its row is the
+        # scale, so a header's position maps straight back to an alignment
+        # column. Without one the headers are `nt<pos>` on the first row.
+        self.anchor = anchor if (anchor and anchor.get("row") in self.rows) else None
+        if self.anchor:
+            scale_row = self.anchor["row"]
         self.scale_row = scale_row
         scale = self.rows.get(scale_row, "")
         # Alignment column (0-based) of each 1-based VP1 position of the row
@@ -96,14 +110,30 @@ class Vp1Sites:
         self._span[sample] = hit
         return hit
 
+    def site(self, site: str) -> Optional[Tuple[str, int]]:
+        """A column header as (level, position on the scale row), or None.
+
+        Two spellings: the anchored `<contig>:<position>`, which is a place on
+        the anchor reference and comes back as an `nt` position of the scale
+        row; and the older `nt<pos>` / `aa<k>`, already scale-row positions."""
+        s = (site or "").strip()
+        m = SITE_RE.match(s)
+        if m:
+            return m.group(1), int(m.group(2))
+        a = ANCHOR_SITE_RE.match(s)
+        if a and self.anchor and a.group(1) == self.anchor["contig"]:
+            pos = int(a.group(2)) - int(self.anchor["start"]) + 1
+            return ("nt", pos) if pos > 0 else None
+        return None
+
     def resolve(self, sample: str, site: str) -> Optional[Tuple[str, str]]:
         """(IGV locus, hover text) for the cell of `sample` at `site`, or None."""
-        m = SITE_RE.match(site or "")
+        m = self.site(site)
         row = self.rows.get(sample)
         span = self.span(sample) if row else None
         if not m or not row or not span:
             return None
-        level, k = m.group(1), int(m.group(2))
+        level, k = m
         if level == "nt":
             cols = [self.col_of_pos.get(k)]
         else:
@@ -132,10 +162,19 @@ class Vp1Sites:
     def note(self) -> str:
         """One line for the table page saying what the site headers count.
 
-        A VP1 table's `nt226` is the 226th base of ONE row's VP1 — the first
-        row in tree order, which is usually a library record, not a reference
-        any sample's reads were mapped to. Nothing on the page said so, so the
-        numbers read like genome coordinates (2026-12-23)."""
+        Anchored, the headers are real places on a real GenBank genome and the
+        line says which; unanchored (a run made before anchors), `nt226` is the
+        226th base of one row's VP1 and reads like a coordinate without being
+        one, so the line says that outright (2026-12-23)."""
+        if self.anchor:
+            return (f"Site columns are positions on {self.anchor['contig']} "
+                    f"\u2014 {self.anchor.get('why') or 'the anchor reference'} "
+                    f"\u2014 so a site can be quoted and looked up on that "
+                    f"GenBank genome. A column named nt<n> is an insertion "
+                    f"relative to it and has no position there. Hover a "
+                    f"sample's coloured cell for the same site on that "
+                    f"sample's own reference, which differs for a sample on "
+                    f"another lineage.")
         who = self.scale_row or "the first row"
         return (f"Site columns count along {who}'s VP1 \u2014 nt is its base "
                 "(1-based, gaps removed) and aa the codon on that frame. They "
@@ -148,6 +187,9 @@ class Vp1Sites:
         every project sample's VP1 span. Folded into the preview cache key so
         a sample re-run against another reference re-renders its links."""
         h = hashlib.sha256()
+        if self.anchor:
+            h.update(f"anchor={self.anchor['row']}:{self.anchor['contig']}:"
+                     f"{self.anchor['start']}".encode())
         try:
             st = self.aligned.stat()
             h.update(f"{st.st_size}:{st.st_mtime_ns}".encode())
@@ -174,6 +216,20 @@ def scale_row_of(table: Path) -> str:
     return ""
 
 
+def anchor_of(run_vp1: Path) -> Optional[Dict]:
+    """The anchor fmdv_vp1_tables.py recorded for this run, or None for a run
+    made before anchors existed (its headers are `nt<pos>`)."""
+    try:
+        summary = json.loads((run_vp1 / TABLES_JSON).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    a = summary.get("anchor") if isinstance(summary, dict) else None
+    if (isinstance(a, dict) and a.get("row") and a.get("contig")
+            and isinstance(a.get("start"), int)):
+        return a
+    return None
+
+
 def for_table(table: Path, project_dir: Path) -> Optional[Vp1Sites]:
     """A site map when `table` is a VP1 tree run's SNP table, else None."""
     if not TABLE_RE.match(table.name):
@@ -182,10 +238,11 @@ def for_table(table: Path, project_dir: Path) -> Optional[Vp1Sites]:
     step1 = project_dir / "step1"
     if not aligned.is_file() or not step1.is_dir():
         return None
+    anchor = anchor_of(table.parent)
     try:
         scale = scale_row_of(table)
     except Exception:
+        scale = ""
+    if not scale and not anchor:
         return None
-    if not scale:
-        return None
-    return Vp1Sites(aligned, step1, scale)
+    return Vp1Sites(aligned, step1, scale, anchor)

@@ -155,6 +155,7 @@ from app import fmdv_tree_progress
 from app import duration
 from app import kraken_charts
 from app import ref_contigs
+from app import vp1_exclusions
 from app import igv_annotation
 from app import sample_groups
 from app import step1_index
@@ -4514,6 +4515,140 @@ def snp_table_filter_download(project: str, path: str = Query("")):
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         filename=target.name,
     )
+
+
+# ---------------------------------------------------------------------------
+# The same two cleanup tools on a VP1 tree table.
+#
+# A VP1 tree run is not a vSNP3 run: it reads no define_filter and no
+# remove_from_analysis, and its rows sit on several lineage references and on
+# GenBank records, so there is no one reference whose spreadsheets could speak
+# for it. Offering the Step 2 buttons there would be controls that change
+# nothing. Instead the project keeps its own list (app/vp1_exclusions.py),
+# which bin/fmdv_vp1_tree.py and bin/fmdv_vp1_tables.py read.
+#
+# The answers deliberately take the SHAPE the Step 2 tools answer with, so the
+# table page drives both with one piece of code and only the wording differs.
+# ---------------------------------------------------------------------------
+
+def _vp1_table_filter_target(project: str, path: str) -> Dict[str, Any]:
+    """What the VP1 table page needs: the project's list, and what is on it."""
+    from app import vp1_sites
+    cfg = load_config()
+    try:
+        project_dir = _project_dir_for(cfg, project)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    table = Path(path).resolve()
+    try:
+        table.relative_to((project_dir / "step2").resolve())
+    except ValueError:
+        return {"available": False, "kind": "vp1",
+                "reason": "This table is not part of a Step 2 run."}
+    if not vp1_sites.TABLE_RE.match(table.name):
+        return {"available": False, "kind": "vp1",
+                "reason": "Only a VP1 tree run's site table can be cleaned up this way."}
+    taxa, sites = vp1_exclusions.summary(project_dir)
+    anchor = vp1_sites.anchor_of(table.parent) or {}
+    writable = os.access(project_dir, os.W_OK)
+    return {
+        "available": True, "kind": "vp1", "reason": "",
+        "project_dir": project_dir,
+        "file": vp1_exclusions.FILENAME,
+        # The page's own vocabulary, filled in for the Step 2 shape.
+        "group": "this project's VP1 analysis", "is_all": True, "all_name": "",
+        "entries": sites, "all_entries": [], "defining": {},
+        "reference": anchor.get("contig") or "",
+        "remove_file": vp1_exclusions.FILENAME, "removed": taxa,
+        "writable": writable,
+        "not_writable_reason": "" if writable else
+            f"This project folder cannot be written to: {project_dir}",
+        "effect_positions": ("Left out of these tables the next time the VP1 tables are "
+                             "rebuilt; the alignment and the tree keep the column, so the "
+                             "tree beside this table does not move."),
+        "effect_samples": ("Dropped from the alignment, the tree and these tables the next "
+                           "time the VP1 tree is rebuilt."),
+    }
+
+
+@app.get("/api/projects/{project}/vp1-table-filter")
+def vp1_table_filter_context(project: str, path: str = Query(...)):
+    ctx = _vp1_table_filter_target(project, path)
+    return {k: v for k, v in ctx.items() if k != "project_dir"}
+
+
+class Vp1FilterAddRequest(BaseModel):
+    path: str
+    positions: List[str] = []
+    rationale: str = ""
+    all_groups: bool = False      # the page sends it; a VP1 list has no groups
+    ignore_lock: bool = False
+
+
+@app.post("/api/projects/{project}/vp1-table-filter/add")
+def vp1_table_filter_add(project: str, payload: Vp1FilterAddRequest):
+    """Leave picked site columns out of this project's VP1 tables."""
+    ctx = _vp1_table_filter_target(project, payload.path)
+    if not ctx.get("available"):
+        raise HTTPException(status_code=400, detail=ctx.get("reason") or "Not available")
+    if not ctx["writable"]:
+        raise HTTPException(status_code=403, detail=ctx["not_writable_reason"])
+    try:
+        out = vp1_exclusions.add(ctx["project_dir"], "sites", payload.positions,
+                                 payload.rationale, _current_os_user())
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    # The Step 2 tools answer with a column and rows in the workbook they
+    # wrote; a JSON list has neither, and the page prints only what it is given.
+    return {**out, "skipped": [{"position": p, "why": "already left out"} for p in out["skipped"]],
+            "column": "", "rows": None}
+
+
+class Vp1FilterRemoveTaxaRequest(BaseModel):
+    path: str
+    samples: List[str] = []
+    rationale: str = ""
+    ignore_lock: bool = False
+
+
+@app.post("/api/projects/{project}/vp1-table-filter/remove-samples")
+def vp1_table_filter_remove_taxa(project: str, payload: Vp1FilterRemoveTaxaRequest):
+    """Leave picked taxa out of this project's VP1 analysis."""
+    ctx = _vp1_table_filter_target(project, payload.path)
+    if not ctx.get("available"):
+        raise HTTPException(status_code=400, detail=ctx.get("reason") or "Not available")
+    if not ctx["writable"]:
+        raise HTTPException(status_code=403, detail=ctx["not_writable_reason"])
+    try:
+        out = vp1_exclusions.add(ctx["project_dir"], "taxa", payload.samples,
+                                 payload.rationale, _current_os_user())
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {**out, "translated": {}}
+
+
+class Vp1FilterUndoRequest(BaseModel):
+    path: str
+    positions: List[str] = []
+    taxa: List[str] = []
+
+
+@app.post("/api/projects/{project}/vp1-table-filter/undo")
+def vp1_table_filter_undo(project: str, payload: Vp1FilterUndoRequest):
+    """Take sites or taxa off the list again. A cleanup tool with no way back
+    is a trap: a position removed in error would otherwise need the JSON file
+    edited by hand."""
+    ctx = _vp1_table_filter_target(project, payload.path)
+    if not ctx.get("available"):
+        raise HTTPException(status_code=400, detail=ctx.get("reason") or "Not available")
+    if not ctx["writable"]:
+        raise HTTPException(status_code=403, detail=ctx["not_writable_reason"])
+    n = 0
+    for key, values in (("sites", payload.positions), ("taxa", payload.taxa)):
+        if values:
+            n += vp1_exclusions.remove(ctx["project_dir"], key, values)["removed"]
+    taxa, sites = vp1_exclusions.summary(ctx["project_dir"])
+    return {"removed": n, "filename": vp1_exclusions.FILENAME, "sites": sites, "taxa": taxa}
 
 
 class SnpTableFilterAddRequest(BaseModel):
@@ -13869,7 +14004,7 @@ def bootstrap():
 # about the deployment was wrong.
 #
 # So: if a change alters a single byte of rendered preview HTML, bump this.
-_XLSX_RENDER_VERSION = "24"  # 24: the page bar says what a VP1 site header counts along (23: VP1 table cells carry a per-sample locus (22: VP1 site headers are sites, _nanopore rows resolve to the sample (21: "Download define filter" in the bar (20: "Add defining SNP…" and "Filter samples…" (19: the filter panel takes its rationale inline, no pop-ups (18: "Filter positions…" picks headers for the group's filter (17: column window)
+_XLSX_RENDER_VERSION = "25"  # 25: VP1 site headers are places on an anchor reference, and a cell takes its locus only from the resolver (24: the page bar says what a VP1 site header counts along (23: VP1 table cells carry a per-sample locus (22: VP1 site headers are sites, _nanopore rows resolve to the sample (21: "Download define filter" in the bar (20: "Add defining SNP…" and "Filter samples…" (19: the filter panel takes its rationale inline, no pop-ups (18: "Filter positions…" picks headers for the group's filter (17: column window)
 #                                  (the windows themselves did not change — the ETag had to, so a
 #                                  browser holding the old page does not keep it on a 304)
 #                              16: windows record the rows drawn without reads; sample sets left the key

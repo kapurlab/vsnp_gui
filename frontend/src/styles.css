@@ -2677,6 +2677,9 @@ button.vp1-tab.active span { color: var(--accent-text); opacity: 0.88; }
 .vp1-row .vp1-label { font-size: 0.85em; color: var(--muted); }
 .vp1-pick button.ghost.active { font-weight: 650; border-color: var(--accent); }
 .vp1-hint { font-size: 0.82em; color: var(--muted); line-height: 1.45; margin: 0.35em 0 0; }
+/* A hint that is a caveat rather than a description: an exclusion the run
+   could not apply. Warning colour, never red — nothing failed. */
+.vp1-hint.vp1-warn { color: var(--text); border-left: 3px solid var(--warning); padding-left: 0.6em; }
 .vp1-neighbour { margin-bottom: 0.5em; }
 .vp1-neighbour > summary { cursor: pointer; padding: 0.3em 0; font-size: 0.9em; }
 .vp1-neighbour > summary span { color: var(--muted); }

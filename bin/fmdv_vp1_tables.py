@@ -24,9 +24,13 @@ TSVs, and writes beside them:
   VP1/vp1_tables.json
       what was written, with the counts.
 
-Site numbering is the sample's own VP1 (1-based, gaps removed), the first
-sample in tree order setting the scale, with the alignment column beside
-it. Never fails the tree run: errors are written to vp1_tables.json.
+Site columns are named `<contig>:<position>` on an ANCHOR reference — the
+lineage reference most of the run's samples were mapped to — so a site reads
+the way it does in a whole-genome table and can be quoted to another
+laboratory. See choose_anchor. Where no anchor can be found, and for a column
+the anchor has a gap at, the old `nt<pos>` alignment numbering is kept.
+Amino-acid columns stay `aa<k>`, codon k on the alignment frame.
+Never fails the tree run: errors are written to vp1_tables.json.
 """
 from __future__ import annotations
 
@@ -66,6 +70,187 @@ def read_fasta(path: Path) -> List[Tuple[str, str]]:
     if name is not None:
         out.append((name, "".join(buf)))
     return out
+
+
+# ---------------------------------------------------------------------------
+# The anchor: the reference the site columns are numbered on.
+#
+# The columns used to be named `nt226` — the 226th base of whatever row the
+# tree happened to put first, usually a context record. That is a position in
+# an alignment and nothing else: it cannot be looked up, quoted to another
+# laboratory, or compared with a whole-genome table, where a site is
+# `NC_002945.4:12345` and means one place on one GenBank genome.
+#
+# So one row of the alignment is chosen as the ANCHOR and the columns are
+# named `<contig>:<position>` on it — the same spelling vSNP3 and IGV use, on
+# the reference the project's reads were actually mapped to. Preference:
+#
+#   1. the lineage reference most of this run's samples sit on, when its own
+#      panel VP1 is in the alignment and the library knows where VP1 starts on
+#      it (reference_options/<ref>/VP1_coords.json, written by
+#      fmdv_consensus.py, or the VP1 CDS of annotations/<ref>.gff);
+#   2. failing that, the first sample in tree order, on its own reference,
+#      whose VP1 FASTA header carries the span;
+#   3. failing that, no anchor: `nt<pos>` as before, on the first row.
+#
+# A column where the anchor itself has a gap is an insertion relative to the
+# anchor and has no position on it, so it keeps the `nt<pos>` form. Rows on
+# another lineage reference are NOT re-numbered: a cell's own locus differs
+# from row to row and the table page resolves it per cell (app/vp1_sites.py).
+# ---------------------------------------------------------------------------
+
+SAMPLE_VP1_HEADER_RE = re.compile(r"\bVP1\s+(\S+?):(\d+)-(\d+)\b")
+
+
+def sample_vp1_span(step1: Path, sample: str) -> Optional[Tuple[str, int, int, str]]:
+    """(contig, start, end, reference folder) of a sample's VP1 on its own
+    reference, from the header fmdv_consensus.py wrote. None when unknown."""
+    d = step1 / sample
+    fa = d / f"{sample}_VP1.fasta"
+    try:
+        if not fa.is_file():
+            return None
+        with open(fa, encoding="utf-8", errors="replace") as fh:
+            m = SAMPLE_VP1_HEADER_RE.search(fh.readline())
+        if not m:
+            return None
+        ref = ""
+        for a in sorted(d.glob("alignment_*")):
+            if a.is_dir():
+                ref = a.name[len("alignment_"):]
+                break
+        return m.group(1), int(m.group(2)), int(m.group(3)), ref
+    except OSError:
+        return None
+
+
+def reference_vp1_start(lib: Path, ref: str) -> Optional[Tuple[str, int]]:
+    """(contig, 1-based start of VP1) on a lineage reference, or None.
+
+    VP1_coords.json is the authority: fmdv_consensus.py writes it by mapping
+    the panel VP1 onto that reference, which is the same arithmetic the
+    consensus slice uses. The GFF's VP1 CDS is the fallback for a reference
+    that has never had a consensus made against it."""
+    opts = lib / "reference_options" / ref
+    contig = ""
+    try:
+        fa = opts / f"{ref}.fasta"
+        if fa.is_file():
+            with open(fa, encoding="utf-8", errors="replace") as fh:
+                first = fh.readline()
+            if first.startswith(">"):
+                contig = first[1:].strip().split()[0]
+    except OSError:
+        contig = ""
+    if not contig:
+        contig = ref.rsplit("_", 1)[-1]
+    try:
+        c = json.loads((opts / "VP1_coords.json").read_text())
+        if isinstance(c.get("start"), int) and c["start"] > 0:
+            return contig, int(c["start"])
+    except (OSError, ValueError, AttributeError):
+        pass
+    for gff in (opts / f"{ref}.gff", lib / "annotations" / f"{ref}.gff"):
+        try:
+            for line in gff.read_text().splitlines():
+                f = line.split("\t")
+                if len(f) > 8 and f[2] == "CDS" and "Name=VP1" in f[8]:
+                    return contig, int(f[3])
+        except (OSError, ValueError, IndexError):
+            continue
+    return None
+
+
+def previous_anchor(vp1: Path) -> Optional[Dict]:
+    """The anchor the last build of this run folder used, if any."""
+    try:
+        s = json.loads((vp1 / "vp1_tables.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    a = s.get("anchor") if isinstance(s, dict) else None
+    if (isinstance(a, dict) and a.get("row") and a.get("contig")
+            and isinstance(a.get("start"), int)):
+        return a
+    return None
+
+
+def choose_anchor(rows_names: List[str], samples: List[str], lib: Path,
+                  project: Path, available: Optional[set] = None,
+                  previous: Optional[Dict] = None) -> Optional[Dict]:
+    """The row the columns are numbered on, with its contig and VP1 start.
+
+    `available` is every row of the ALIGNMENT, which is wider than the rows the
+    table shows: a lineage reference that no sample is a near neighbour of is
+    still in the alignment, and it is the better anchor — it is the genome the
+    reads were mapped to, it does not move between runs, and its coordinates
+    are the ones a laboratory quotes. Its own row need not be on screen for
+    its positions to name the columns."""
+    step1 = project / "step1"
+    spans = {s: sample_vp1_span(step1, s) for s in samples}
+    counts: Dict[str, int] = {}
+    for s in samples:
+        sp = spans.get(s)
+        if sp and sp[3]:
+            counts[sp[3]] = counts.get(sp[3], 0) + 1
+    have = set(available) if available is not None else set(rows_names)
+    # Rebuilding must not move the numbering: the columns a user has already
+    # left out are stored as the headers spelled them, and an anchor that
+    # changed under them would quietly stop matching. So the anchor this run
+    # folder already used wins while it is still in the alignment.
+    if previous and previous.get("row") in have:
+        return {**previous, "why": previous.get("why") or "the anchor this run already used",
+                "kept": True}
+    # Otherwise: most samples first, then the reference's own name. NOT tree
+    # order — which row the tree happens to put first changes when a single
+    # neighbour comes or goes, and with it, on a tie, the whole numbering.
+    for ref in sorted(counts, key=lambda r: (-counts[r], r)):
+        if ref not in have:
+            continue
+        hit = reference_vp1_start(lib, ref)
+        if hit:
+            contig, start = hit
+            return {"row": ref, "contig": contig, "start": start,
+                    "kind": "lineage reference",
+                    "samples_on_it": counts[ref],
+                    "why": (f"the lineage reference {counts[ref]} of this run's "
+                            f"{len(samples)} samples were mapped to")}
+    for n in sorted(spans, key=lambda x: (rows_names.index(x) if x in rows_names else len(rows_names), x)):
+        sp = spans.get(n)
+        if sp:
+            contig, start, _end, ref = sp
+            return {"row": n, "contig": contig, "start": start, "kind": "sample",
+                    "samples_on_it": 1,
+                    "why": (f"the first sample in tree order, on its own reference"
+                            + (f" {ref}" if ref else ""))}
+    return None
+
+
+EXCLUSIONS = "vp1_exclusions.json"
+
+
+def read_exclusions(project: Path) -> Tuple[List[str], List[str]]:
+    """(taxa, sites) this project leaves out of its VP1 analysis.
+
+    The project's own list (backend/app/vp1_exclusions.py). A site is written
+    the way a table header spells it, so it is matched as text against the
+    header this run produces: a rebuild that keeps the same anchor applies the
+    list, and one that does not simply fails to match it, which is better than
+    applying it to a position it was never about."""
+    try:
+        data = json.loads((project / EXCLUSIONS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], []
+    if not isinstance(data, dict):
+        return [], []
+
+    def vals(key: str, field: str) -> List[str]:
+        items = data.get(key)
+        if not isinstance(items, list):
+            return []
+        return [str(e[field]).strip() for e in items
+                if isinstance(e, dict) and str(e.get(field) or "").strip()]
+
+    return vals("taxa", "name"), vals("sites", "site")
 
 
 def newick_leaves(text: str) -> List[str]:
@@ -311,8 +496,17 @@ def main() -> int:
         # The run folder is <project>/step2/<stamp>_VP1-tree..., so the
         # project is two levels up; vp1_tree.json says so when it differs.
         project = Path(info["project"]) if info.get("project") else run.parent.parent
+        # What this project leaves out of its VP1 analysis. The tree run drops
+        # excluded taxa before aligning, so normally none of them is in the
+        # alignment at all; a tables-only rerun after an exclusion was added
+        # still honours it, and both paths then agree.
+        excluded_taxa, excluded_sites = read_exclusions(project)
+        if excluded_taxa:
+            drop = set(excluded_taxa)
+            samples = [s for s in samples if s not in drop]
+            order = [n for n in order if n not in drop]
         meta = load_meta(lib, project)
-        others = [n for n in aln if n not in samples]
+        others = [n for n in aln if n not in samples and n not in set(excluded_taxa)]
 
         # Neighbourhoods
         neigh: Dict[str, Dict] = {}
@@ -423,16 +617,39 @@ def main() -> int:
                                       "neighbourhood": len(own) - 1, "lineage_representatives": len(s_reps)}
             summary["sample_trees"] = per_sample
 
-        # Site tables over samples + neighbourhoods, in tree order
+        # Site tables over samples + neighbourhoods, in tree order, minus
+        # whatever this project leaves out. The tree run drops excluded taxa
+        # before aligning, so normally none is here; a tables-only rerun after
+        # an exclusion was added still honours it.
         rows_names = [n for n in order if n in keep]
+        if not rows_names:
+            raise RuntimeError(f"every row is on the {EXCLUSIONS} taxa list")
         first = rows_names[0]
-        # column index in the alignment -> position in the first row's VP1 (gaps removed)
+        # The row the columns are numbered on (see choose_anchor). Its own VP1
+        # is the scale, and with it a real position on a real GenBank genome.
+        anchor = choose_anchor(rows_names, samples, lib, project, available=set(aln),
+                               previous=previous_anchor(vp1))
+        scale_row = anchor["row"] if anchor else first
+        # column index in the alignment -> position in the scale row's VP1
+        # (gaps removed), and whether the scale row has a base there at all
+        # Every column the scale row has a gap at is an insertion relative to
+        # it, and SHARES the position before it. Naming them all `nt633` made
+        # several columns one name, which pandas renames and a filter list
+        # cannot tell apart, so each carries which insertion it is: `nt633+1`,
+        # `nt633+2`. A name is a name for exactly one column.
         pos_of_col: Dict[int, int] = {}
-        p = 0
-        for ci, ch in enumerate(aln[first]):
+        on_scale: Dict[int, bool] = {}
+        ins_of_col: Dict[int, int] = {}
+        p, ins = 0, 0
+        for ci, ch in enumerate(aln[scale_row]):
             if ch != "-":
                 p += 1
+                ins = 0
+            else:
+                ins += 1
             pos_of_col[ci] = p
+            on_scale[ci] = ch != "-"
+            ins_of_col[ci] = ins
         L = len(aln[first])
 
         def label(n: str) -> str:
@@ -441,11 +658,22 @@ def main() -> int:
             d = describe(n, meta)
             return " ".join(x for x in (d["lineage"], d["country"], d["year"]) if x)
 
+        matched_sites: set = set()
+
         def build(level: str):
             if level == "nt":
                 seqs = {n: aln[n] for n in rows_names}
                 ncol = L
-                def site_name(ci): return f"nt{pos_of_col[ci]}"
+                def site_name(ci):
+                    # `<contig>:<position>` on the anchor — the spelling vSNP3
+                    # and IGV use — except where the anchor has a gap, which
+                    # is an insertion relative to it and has no position there:
+                    # that column is named for the position it follows.
+                    if anchor:
+                        base = f"{anchor['contig']}:{anchor['start'] + pos_of_col[ci] - 1}"
+                    else:
+                        base = f"nt{pos_of_col[ci]}"
+                    return base if on_scale.get(ci) else f"{base}+{ins_of_col[ci]}"
             else:
                 # translate each row's ungapped sequence; then re-gap by codon against the first row
                 # simple approach: translate aligned sequence codon by codon on the alignment frame
@@ -474,14 +702,36 @@ def main() -> int:
                 return len(col) - col.count(top)
             cascade = sorted(variable, key=lambda ci: (-minority(ci), ci))
             def table(cols):
+                # Sites on the project's list are left out of the table and
+                # nothing else: the alignment and the tree keep the column, so
+                # removing a position that looks wrong does not silently move
+                # every branch of the tree the user is reading beside it.
+                for ci in cols:
+                    matched_sites.add(site_name(ci))
+                cols = [ci for ci in cols if site_name(ci) not in excluded_sites]
                 header = ["taxon", "lineage / country / year"] + [site_name(ci) for ci in cols]
                 rows = [[n, label(n)] + [seqs[n][ci] for ci in cols] for n in rows_names]
                 return header, rows
             return variable, cascade, table
 
+        if anchor:
+            numbering = (f"Site columns are positions on {anchor['contig']} — "
+                         f"{anchor['why']} — written as vSNP3 writes them, "
+                         f"<contig>:<position>, so a site can be quoted to "
+                         f"anyone and looked up on that GenBank genome. VP1 "
+                         f"starts at {anchor['start']} on it. A column named "
+                         f"nt<n> instead is an insertion relative to "
+                         f"{anchor['contig']}, which has no position there. "
+                         f"Rows mapped to another lineage reference keep their "
+                         f"own coordinates: the table page gives each cell's "
+                         f"own locus on its own reference.")
+        else:
+            numbering = (f"Numbering is {scale_row}'s VP1, 1-based, gaps removed: "
+                         f"no reference could be anchored for this run, so the "
+                         f"columns are alignment positions, not genome coordinates.")
         note = (f"VP1 sites that vary among the samples and their neighbourhoods (records within {a.near}% of each "
-                f"sample's nearest, at most {a.cap}). Rows in tree order. Numbering is {first}'s VP1, 1-based, gaps "
-                f"removed. A cell that matches the first sample (in tree order) is near-white; only differences carry colour (vsnp3's scheme). Sample rows are bold. Written by fmdv_vp1_tables.py.")
+                f"sample's nearest, at most {a.cap}). Rows in tree order. {numbering} "
+                f"A cell that matches the first sample (in tree order) is near-white; only differences carry colour (vsnp3's scheme). Sample rows are bold. Written by fmdv_vp1_tables.py.")
         counts = {}
         for level in ("nt", "aa"):
             variable, cascade, table = build(level)
@@ -493,7 +743,19 @@ def main() -> int:
             counts[level] = {"rows": len(rows_names), "variable_sites": len(variable)}
             summary["files"][f"sorted_{level}"] = str(vp1 / f"VP1_sorted_table_{level}.xlsx")
             summary["files"][f"cascade_{level}"] = str(vp1 / f"VP1_cascade_table_{level}.xlsx")
-        summary.update({"status": "ok", "samples": samples, "rows": rows_names, "counts": counts})
+        # The anchor goes on the record: the table page reads it to take a
+        # column back to each row's own reference (app/vp1_sites.py), and a
+        # reader needs to know what the headers count on.
+        summary.update({"status": "ok", "samples": samples, "rows": rows_names,
+                        "counts": counts, "anchor": anchor, "scale_row": scale_row,
+                        "excluded_taxa": sorted(set(excluded_taxa) & set(aln)),
+                        "excluded_sites": excluded_sites,
+                        # Sites on the list that no column of this run is named
+                        # after: the anchor moved, or the position stopped
+                        # varying. Silence here would read as "applied".
+                        "excluded_sites_unmatched": [x for x in excluded_sites
+                                                     if x not in matched_sites],
+                        "exclusions_file": EXCLUSIONS if (excluded_taxa or excluded_sites) else ""})
         nt_ = summary.get("neighbourhood_tree") or {}
         _err(f"vp1_tables: {len(samples)} samples, {len(rows_names)} rows; nt sites {counts['nt']['variable_sites']}, "
              f"aa sites {counts['aa']['variable_sites']}"

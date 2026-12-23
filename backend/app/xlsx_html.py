@@ -72,7 +72,11 @@ _LOCUS_RE = re.compile(r"^\S+:\d+$")
 # aa one): the first column is `taxon`, the second the lineage, country and
 # year, and the site columns are `nt460` or `aa154`, positions in the VP1
 # alignment rather than on a genome.
-_VP1_SITE_RE = re.compile(r"^(?:nt|aa)\d+$")
+_VP1_SITE_RE = re.compile(r"^(?:nt|aa)\d+(?:\+\d+)?$")
+# A VP1 column the run's anchor reference has a gap at: an insertion, named for
+# the anchor position it follows (`AY593849:3300+2`). A site, but no place on
+# the anchor, so never an IGV target and never a locus.
+_VP1_INSERTION_RE = re.compile(r"^\S+:\d+\+\d+$")
 
 
 def _site_header(value) -> str | None:
@@ -82,7 +86,8 @@ def _site_header(value) -> str | None:
     `nt<pos>` or `aa<pos>`. Both shapes are SNP tables for the clade filter,
     which only needs to know which columns hold calls."""
     s = str(value).strip() if value is not None else ""
-    return s if s and (_LOCUS_RE.match(s) or _VP1_SITE_RE.match(s)) else None
+    return s if s and (_LOCUS_RE.match(s) or _VP1_SITE_RE.match(s)
+                       or _VP1_INSERTION_RE.match(s)) else None
 
 
 def _igv_locus(site: str) -> str | None:
@@ -102,10 +107,16 @@ def _cell_locus(row_stem: str, site: str, site_resolver) -> tuple[str | None, st
     handler reads the locus off the column. A site a resolver maps, such as a
     VP1 column taken back to the sample's own reference, differs from row to
     row, so the cell carries it as ``data-locus`` with the mapping as its
-    hover text, and the handler prefers that to the column's entry."""
-    locus = _igv_locus(site)
-    if locus or not site_resolver:
-        return locus, ""
+    hover text, and the handler prefers that to the column's entry.
+
+    Where there is a resolver the column's own locus is NEVER used, even when
+    the header looks like one. A VP1 table's headers are places on the anchor
+    reference (fmdv_vp1_tables.choose_anchor), and a row mapped to another
+    lineage reference does not sit at that place: falling back to the column
+    would hand IGV a confident, wrong coordinate on the wrong genome. No
+    resolver (every vSNP3 table) keeps the column locus, unchanged."""
+    if not site_resolver:
+        return _igv_locus(site), ""
     hit = site_resolver(row_stem, site)
     if not hit:
         return None, ""
@@ -2498,6 +2509,8 @@ def view_controls(loci: dict, row_samples: "list[str]", site_note: str = "") -> 
         'add them to the reference&#39;s remove_from_analysis list, so Step 2 '
         'leaves them out.">'
         'Filter samples…</button>'
+        # The page rewrites these three for a VP1 table, where they write the
+        # project's own exclusion list instead; see TABLE_KIND in the script.
     )
 
 
@@ -2723,6 +2736,7 @@ def compose_page(window: dict, initial_rows: int = DEFAULT_INITIAL_ROWS,
         # cannot terminate the element; "<!--" is escaped for the same reason.
         loci_json=_json_for_script(window["loci"]),
         samples_json=_json_for_script(window["row_samples"]),
+        table_kind=("vp1" if window.get("site_note") else "step2"),
         controls=view_controls(window.get("loci") or {},
                                window.get("row_samples") or [],
                                window.get("site_note") or ""),
@@ -2979,6 +2993,7 @@ def xlsx_to_html(
         project=html.escape(project or "", quote=True),
         loci_json=json.dumps(loci_map),
         samples_json=json.dumps(samples_list),
+        table_kind=("vp1" if site_note else "step2"),
         controls=view_controls(loci_map, samples_list, site_note),
     )
     return page
@@ -3351,6 +3366,10 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   var LOCI = {loci_json};        // column index (1-based) -> "contig:pos"
   var SAMPLES = {samples_json};  // row index (0-based, incl. header) -> stem
   var PROJECT = "{project}";
+  // "step2" for a vSNP3 comparison table, "vp1" for a VP1 tree run's
+  // site table. It decides which cleanup tools the bar offers and which
+  // list they write to; the two share every other line of this page.
+  var TABLE_KIND = "{table_kind}";
   var loaded = {loaded}, available = {available};                 // rows
   var loadedCols = {loaded_cols}, availableCols = {available_cols};  // columns
   var body = document.getElementById("xlsxBody");
@@ -3493,7 +3512,9 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   var smpBtn = document.getElementById("xlsxSmpBtn");
   var fltBox = document.getElementById("xlsxFlt");
   var TABLE_PATH = new URL(window.location.href).searchParams.get("path") || "";
-  var fltApi = "snp-table-filter";   // beside this page: /api/projects/<p>/
+  var IS_VP1 = TABLE_KIND === "vp1";
+  // beside this page: /api/projects/<p>/
+  var fltApi = IS_VP1 ? "vp1-table-filter" : "snp-table-filter";
   var fltMode = "", fltOn = false, flt = null, fltToAll = false, fltLast = null;
   var fltBusy = false, fltTimer = null, fltStatus = "", fltStatusErr = false;
   var fltRationale = "", fltLock = "";
@@ -3506,6 +3527,23 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   var none = function() {{ return false; }};
   var inGroup = none, inAll = none, removedSet = {{}};
   var MODE_TITLE = {{ filter: "Filter positions", define: "Add a defining SNP", samples: "Filter samples" }};
+  if (IS_VP1) {{
+    MODE_TITLE.filter = "Leave positions out";
+    MODE_TITLE.samples = "Leave taxa out";
+    // The bar's buttons are written for a Step 2 table; on a VP1 table they
+    // do something else, so they say something else.
+    if (fltBtn) {{
+      fltBtn.textContent = "Leave positions out\u2026";
+      fltBtn.title = "Pick site headers on this table and leave them out of "
+        + "this project's VP1 tables. The alignment and the tree keep them.";
+    }}
+    if (smpBtn) {{
+      smpBtn.textContent = "Leave taxa out\u2026";
+      smpBtn.title = "Pick taxon names on this table \u2014 a sample, a lineage "
+        + "genome or a GenBank record \u2014 and drop them from this project's "
+        + "VP1 alignment, tree and tables when it is next rebuilt.";
+    }}
+  }}
 
   function esc(s) {{
     return String(s == null ? "" : s).replace(/[&<>"]/g, function(ch) {{
@@ -3702,12 +3740,16 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
 
   function renderFilter(h) {{
     var toAll = !!(flt.is_all || fltToAll);
-    h.push('<div class="flt-row"><strong>Filter positions</strong><span>Click position headers to pick them; '
+    h.push('<div class="flt-row"><strong>' + esc(MODE_TITLE.filter) + '</strong><span>Click position headers to pick them; '
       + 'shift-click picks every position from the last pick to the one clicked. '
       + (listedCols.length ? listedCols.length + ' position' + (listedCols.length === 1 ? '' : 's')
          + ' in this table ' + (listedCols.length === 1 ? 'is' : 'are') + ' already filtered (struck through).'
          : '') + '</span></div>');
-    if (!flt.is_all && flt.all_name) {{
+    if (IS_VP1) {{
+      h.push('<div class="flt-row xlsx-ctl-note">These columns are left out of this '
+        + 'project&#39;s VP1 tables only. The alignment and the tree keep them, so the '
+        + 'tree beside this table does not move when a position goes.</div>');
+    }} else if (!flt.is_all && flt.all_name) {{
       h.push('<div class="flt-row">Leave them out of: '
         + '<label><input type="radio" name="xlsxFltTo" value="group"' + (fltToAll ? '' : ' checked') + '> '
         + esc(flt.group) + ' only</label> '
@@ -3721,12 +3763,16 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     h.push(rationaleRow());
     var canAdd = cols.length && flt.writable && !fltBusy;
     h.push('<div class="flt-row"><button type="button" data-flt="add"' + (canAdd ? '' : ' disabled') + '>Add '
-      + cols.length + ' to the ' + esc(toAll ? flt.all_name + ' filter (every group)' : flt.group + ' filter')
+      + cols.length + (IS_VP1 ? ' to the list left out'
+                              : ' to the ' + esc(toAll ? flt.all_name + ' filter (every group)' : flt.group + ' filter'))
       + '</button> '
       + '<button type="button" data-flt="clear"' + (cols.length && !fltBusy ? '' : ' disabled') + '>Clear picks</button> '
       + '<button type="button" data-flt="done">Done</button> '
-      + '<span class="xlsx-ctl-note">Writes to ' + esc(flt.file) + ' (reference ' + esc(flt.reference)
-      + '). Takes effect the next time Step 2 runs; this table does not change.</span></div>');
+      + '<span class="xlsx-ctl-note">Writes to ' + esc(flt.file)
+      + (IS_VP1 ? ' in this project. ' : ' (reference ' + esc(flt.reference) + '). ')
+      + esc(flt.effect_positions
+            || "Takes effect the next time Step 2 runs; this table does not change.")
+      + '</span></div>');
     if (!flt.writable) h.push('<div class="flt-row flt-status err">' + esc(flt.not_writable_reason) + '</div>');
     h.push(statusRow("Add"));
   }}
@@ -3757,13 +3803,18 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
   }}
 
   function renderSamples(h) {{
-    h.push('<div class="flt-row"><strong>Filter samples</strong><span>Click sample names to pick them; '
+    h.push('<div class="flt-row"><strong>' + esc(MODE_TITLE.samples) + '</strong><span>Click sample names to pick them; '
       + 'shift-click picks every sample from the last pick to the one clicked. '
       + (listedRows.length ? listedRows.length + ' sample' + (listedRows.length === 1 ? '' : 's')
          + ' in this table ' + (listedRows.length === 1 ? 'is' : 'are') + ' already on the list (struck through).'
          : '') + '</span></div>');
-    h.push('<div class="flt-row xlsx-ctl-note">The remove_from_analysis list belongs to the reference: a sample on it '
-      + 'is left out of every Step 2 run on ' + esc(flt.reference) + ', in every project.</div>');
+    h.push('<div class="flt-row xlsx-ctl-note">' + (IS_VP1
+      ? 'The list belongs to this project&#39;s VP1 analysis: a taxon on it &mdash; a sample, '
+        + 'a lineage genome or a GenBank record &mdash; is dropped before the alignment, so it '
+        + 'leaves the tree and these tables together. No other project is affected.'
+      : 'The remove_from_analysis list belongs to the reference: a sample on it '
+        + 'is left out of every Step 2 run on ' + esc(flt.reference) + ', in every project.')
+      + '</div>');
     var rows = Array.from(pickedRows.keys()).sort(function(a, b) {{ return a - b; }});
     h.push(chipsRow(rows.map(function(r) {{ return chip("data-row", r, pickedRows.get(r).label); }}),
                     "No samples picked yet."));
@@ -3774,11 +3825,16 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
       + rows.length + ' to ' + esc(file || "remove_from_analysis") + '</button> '
       + '<button type="button" data-flt="clear"' + (rows.length && !fltBusy ? '' : ' disabled') + '>Clear picks</button> '
       + '<button type="button" data-flt="done">Done</button> '
-      + (file ? '<span class="xlsx-ctl-note">Takes effect the next time Step 2 runs; this table does not change.</span>' : '')
+      + (file ? '<span class="xlsx-ctl-note">' + esc(flt.effect_samples
+                 || "Takes effect the next time Step 2 runs; this table does not change.")
+                 + '</span>' : '')
       + '</div>');
     if (!file) {{
-      h.push('<div class="flt-row flt-status err">This reference has no remove_from_analysis file yet. '
-        + 'Create one in the Reference Editor (Remove from Analysis, Create from Template), then pick again.</div>');
+      h.push('<div class="flt-row flt-status err">' + (IS_VP1
+        ? 'This project folder cannot be written to, so nothing can be left out.'
+        : 'This reference has no remove_from_analysis file yet. '
+          + 'Create one in the Reference Editor (Remove from Analysis, Create from Template), then pick again.')
+        + '</div>');
     }}
     h.push(statusRow("Add"));
   }}
@@ -3960,7 +4016,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
         if (skipped.length) {{
           msg += " Skipped " + skipped.map(function(s) {{ return s.position + " (" + s.why + ")"; }}).join(", ") + ".";
         }}
-        if (added.length) msg += " They are left out the next time Step 2 runs.";
+        if (added.length) msg += " " + (flt.effect_positions || "They are left out the next time Step 2 runs.");
         return msg;
       }});
     }} else if (fltMode === "define") {{
@@ -3988,7 +4044,8 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
         if (skipped.length) msg += " Already listed: " + skipped.join(", ") + ".";
         if (tr.length) msg += " Written as the VCF file name vsnp3 matches: "
           + tr.map(function(k) {{ return k + " → " + d.translated[k]; }}).join(", ") + ".";
-        if (added.length) msg += " They are left out of every Step 2 run on " + flt.reference + " from the next run.";
+        if (added.length) msg += " " + (flt.effect_samples
+          || ("They are left out of every Step 2 run on " + flt.reference + " from the next run."));
         return msg;
       }});
     }}
@@ -4040,21 +4097,31 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
       renderPanel();
     }});
   }}
-  if (fltBox && PROJECT && TABLE_PATH && Object.keys(LOCI).length) {{
-    [[fltBtn, "filter"], [defBtn, "define"], [smpBtn, "samples"]].forEach(function(p) {{
+  // A VP1 table has no defining-SNP groups: an alignment column defines no
+  // clade and there is no workbook to add a column to. Its other two tools
+  // write the project's own exclusion list instead (see fltApi above).
+  var MODE_BUTTONS = IS_VP1 ? [[fltBtn, "filter"], [smpBtn, "samples"]]
+                            : [[fltBtn, "filter"], [defBtn, "define"], [smpBtn, "samples"]];
+  if (fltBox && PROJECT && TABLE_PATH && (IS_VP1 || Object.keys(LOCI).length)) {{
+    MODE_BUTTONS.forEach(function(p) {{
       if (!p[0]) return;
       p[0].hidden = false;
       p[0].addEventListener("click", function() {{ if (fltMode === p[1]) closeFlt(); else openMode(p[1]); }});
     }});
-    // The define filter these tools write to, downloadable from the table as
-    // from the Reference Editor. A real anchor beside this page
-    // (/api/projects/<p>/snp-table-filter/download), so it survives a proxy
-    // prefix; the server answers with a readable page when there is no file.
-    var dfWrap = document.getElementById("xlsxDfDlWrap");
-    var dfLink = document.getElementById("xlsxDfDl");
-    if (dfWrap && dfLink) {{
-      dfLink.href = fltApi + "/download?path=" + encodeURIComponent(TABLE_PATH);
-      dfWrap.hidden = false;
+    if (IS_VP1) {{
+      // Nothing to download: the VP1 list is a JSON file in the project, not
+      // a reference workbook.
+    }} else {{
+      // The define filter these tools write to, downloadable from the table as
+      // from the Reference Editor. A real anchor beside this page
+      // (/api/projects/<p>/snp-table-filter/download), so it survives a proxy
+      // prefix; the server answers with a readable page when there is no file.
+      var dfWrap = document.getElementById("xlsxDfDlWrap");
+      var dfLink = document.getElementById("xlsxDfDl");
+      if (dfWrap && dfLink) {{
+        dfLink.href = fltApi + "/download?path=" + encodeURIComponent(TABLE_PATH);
+        dfWrap.hidden = false;
+      }}
     }}
   }}
 

@@ -89,6 +89,45 @@ def tree_label(name: str) -> str:
 
 KMER = 11
 
+EXCLUSIONS = "vp1_exclusions.json"
+
+
+def excluded_taxa(project: Path) -> List[str]:
+    """Taxa this project leaves out of its VP1 analysis.
+
+    The list is the project's own (<project>/vp1_exclusions.json, written by
+    the GUI's VP1 table page; see backend/app/vp1_exclusions.py). A taxon is
+    dropped BEFORE the alignment, so it leaves the alignment, the tree and the
+    tables together — a record removed from one of those and not the others
+    would be worse than leaving it in.
+
+    A name matches whether it is written as the sequence is named or as the
+    tree labels it (tree_label), because the table the user picks on shows the
+    label."""
+    try:
+        data = json.loads((project / EXCLUSIONS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    items = data.get("taxa") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return []
+    return [str(e["name"]).strip() for e in items
+            if isinstance(e, dict) and str(e.get("name") or "").strip()]
+
+
+def drop_excluded(seqs: List[Tuple[str, str]], excluded: List[str]) -> Tuple[List[Tuple[str, str]], List[str]]:
+    """(kept, dropped names) — matched on the name and on its tree label."""
+    if not excluded:
+        return seqs, []
+    want = set(excluded) | {tree_label(x) for x in excluded}
+    kept, dropped = [], []
+    for name, seq in seqs:
+        if name in want or tree_label(name) in want:
+            dropped.append(name)
+        else:
+            kept.append((name, seq))
+    return kept, dropped
+
 
 def read_context_tsv(path: Path) -> Dict[str, Dict[str, str]]:
     """name -> row of the context TSV written by fmdv_vp1_context.py; empty when absent."""
@@ -454,8 +493,17 @@ def main() -> int:
              f"{c['backbone']} backbone + {c['neighbours']} neighbours = {c['selected']} used"
              + (f" (focus {', '.join(c['focus'])})" if c.get("focus") else "")
              + (f" ({c['project']} from the project's own context)" if c.get("project") else ""))
+    # What this project leaves out of its VP1 analysis, applied before the
+    # guards below so "fewer than four sequences" counts what will be aligned.
+    excluded = excluded_taxa(project)
+    samples, dropped_samples = drop_excluded(samples, excluded)
+    panel, dropped_panel = drop_excluded(panel, excluded)
+    dropped = dropped_samples + dropped_panel
+    if dropped:
+        _err(f"vp1_tree: {len(dropped)} taxa left out by {EXCLUSIONS}: " + ", ".join(sorted(dropped)))
     if not samples:
-        _err("vp1_tree: no sample has a VP1 consensus to place (run fmdv_consensus.py first, or lower --min-called)")
+        _err("vp1_tree: no sample has a VP1 consensus to place (run fmdv_consensus.py first, or lower --min-called)"
+             + (f" ({len(dropped_samples)} were left out by {EXCLUSIONS})" if dropped_samples else ""))
         return 2
     if len(samples) + len(panel) < 4:
         _err("vp1_tree: fewer than four sequences, no tree to build")
@@ -531,6 +579,7 @@ def main() -> int:
         "aligner": "mafft --auto", "tree": method, "tree_mode": a.mode, "tree_model": model_used,
         "bootstraps": bootstraps, "threads": a.threads,
         "alignment": str(aligned), "newick": str(tre),
+        "excluded_taxa": sorted(dropped), "exclusions_file": EXCLUSIONS if excluded else "",
     }
     (out_dir / "vp1_tree.json").write_text(json.dumps(summary, indent=1))
     # The neighbourhoods and the VP1 site tables (nt and aa, sorted and

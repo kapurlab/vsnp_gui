@@ -387,6 +387,28 @@ export default function FmdvVp1Results({
             <p className="vp1-hint" style={{ marginTop: 0 }}>
               {tables.counts[sitesLevel]?.rows} sequences (your samples and their relatives, in tree order),{" "}
               {tables.counts[sitesLevel]?.variable_sites} positions that differ.
+              {tables.anchor ? ` Positions are numbered on ${tables.anchor.contig}, ${tables.anchor.why}.` : ""}
+            </p>
+          ) : null}
+          {/* What this project leaves out of its VP1 analysis, and anything on
+              that list this run could not match. Silence there would read as
+              "applied", which is the one thing it must never read as. */}
+          {(tables?.excluded_sites?.length || tables?.excluded_taxa?.length) ? (
+            <p className="vp1-hint" style={{ marginTop: 0 }}>
+              Left out by this project{"\u2019"}s {tables.exclusions_file || "vp1_exclusions.json"}:{" "}
+              {tables.excluded_sites?.length || 0} position{(tables.excluded_sites?.length || 0) === 1 ? "" : "s"}
+              {" "}and {tables.excluded_taxa?.length || 0} taxon
+              {(tables.excluded_taxa?.length || 0) === 1 ? "" : "s"}.
+            </p>
+          ) : null}
+          {tables?.excluded_sites_unmatched?.length ? (
+            <p className="vp1-hint vp1-warn" style={{ marginTop: 0 }}>
+              {tables.excluded_sites_unmatched.length} position
+              {tables.excluded_sites_unmatched.length === 1 ? "" : "s"} on that list
+              {tables.excluded_sites_unmatched.length === 1 ? " is" : " are"} not in this run:{" "}
+              {tables.excluded_sites_unmatched.join(", ")}. A position is kept as the header spelled it,
+              so one written against another reference, or one that no longer differs between these
+              sequences, is simply not there to leave out.
             </p>
           ) : null}
           {sitesUrl ? (

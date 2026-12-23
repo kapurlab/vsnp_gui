@@ -2067,10 +2067,14 @@ html[data-theme="dark"] .ref-editor-filename { color:var(--muted); }
    scale(k) can do) is what made the old viewer unreadable. */
 .tree-zoom-tag { text-align:center;font-size:0.6rem;color:#6b7480;letter-spacing:0.04em;
   text-transform:uppercase; }
+/* A strip under the tree, not a box on top of it: see TreeStandalone.jsx.
+   Literal colours, like the rest of this viewer: the tree page draws on a
+   white canvas whatever the app's theme is, so a themed strip would be dark
+   under a white tree. */
 .tree-readout {
-  position:absolute;left:12px;bottom:10px;z-index:5;pointer-events:none;
-  font-size:0.75rem;color:#6b7480;background:rgba(255,255,255,0.85);
-  padding:2px 6px;border-radius:4px;font-variant-numeric:tabular-nums;
+  flex:0 0 auto;
+  font-size:0.75rem;color:#6b7480;background:#f6f7f8;border-top:1px solid #dcdfe4;
+  padding:3px 10px;font-variant-numeric:tabular-nums;min-height:1.2em;
 }
 
 /* Sortable Step 1 Results headers. The whole header cell is a button so the

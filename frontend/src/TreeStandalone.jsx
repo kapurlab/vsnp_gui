@@ -941,18 +941,25 @@ export default function TreeStandalone() {
           <button onClick={() => zoomH(1 / ZOOM_STEP)} title="Compress the branch axis (keyboard: Shift −)">−</button>
           <button className="tree-zoom-fit" onClick={fit} title="Back to the whole tree (keyboard: 0)">Fit</button>
         </div>
-        <div className="tree-readout">
-          {nLeaves ? (
-            <>
-              {Math.round(readout.rows).toLocaleString()} of {nLeaves.toLocaleString()} tips shown
-              {readout.labels ? "" : " · zoom in for names"}
-              {showBootstrap && bootstrapAvailable && !readout.internal
-                ? " · zoom in for support values" : ""}
-              {snpUnit > 1
-                ? ` · axis in SNPs (× ${snpUnit.toLocaleString()} positions)` : ""}
-            </>
-          ) : null}
-        </div>
+      </div>
+
+      {/* Under the tree, not over it. This sat on the canvas at bottom left,
+          which is exactly where a tip whose branch is short has its name
+          drawn — on an FMD VP1 tree the project's own samples sit nearest the
+          root, so the one readout covered the only names the reader came for
+          (SciComp, 23 December 2026). A strip costs a line of height and can
+          never hide a tip. */}
+      <div className="tree-readout">
+        {nLeaves ? (
+          <>
+            {Math.round(readout.rows).toLocaleString()} of {nLeaves.toLocaleString()} tips shown
+            {readout.labels ? "" : " · zoom in for names"}
+            {showBootstrap && bootstrapAvailable && !readout.internal
+              ? " · zoom in for support values" : ""}
+            {snpUnit > 1
+              ? ` · axis in SNPs (× ${snpUnit.toLocaleString()} positions)` : ""}
+          </>
+        ) : null}
       </div>
     </div>
   );

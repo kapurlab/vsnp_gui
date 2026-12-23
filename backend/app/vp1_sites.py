@@ -58,6 +58,7 @@ class Vp1Sites:
         self.aligned = aligned
         self.step1_dir = step1_dir
         self.rows = _read_fasta(aligned)
+        self.scale_row = scale_row
         scale = self.rows.get(scale_row, "")
         # Alignment column (0-based) of each 1-based VP1 position of the row
         # whose numbering the nt headers use.
@@ -127,6 +128,20 @@ class Vp1Sites:
         note = (f"{what}: {where}"
                 + ("" if exact else " (within a few bases: the sample's VP1 length differs from the span its header gives)"))
         return locus, note
+
+    def note(self) -> str:
+        """One line for the table page saying what the site headers count.
+
+        A VP1 table's `nt226` is the 226th base of ONE row's VP1 — the first
+        row in tree order, which is usually a library record, not a reference
+        any sample's reads were mapped to. Nothing on the page said so, so the
+        numbers read like genome coordinates (2026-12-23)."""
+        who = self.scale_row or "the first row"
+        return (f"Site columns count along {who}'s VP1 \u2014 nt is its base "
+                "(1-based, gaps removed) and aa the codon on that frame. They "
+                "are not coordinates on a reference genome: the rows sit on "
+                "different references. Hover a sample's coloured cell for the "
+                "same site on that sample's own reference.")
 
     def fingerprint(self) -> str:
         """What the map depends on besides the table: the alignment file and

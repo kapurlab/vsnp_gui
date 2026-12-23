@@ -93,6 +93,16 @@ def main() -> int:
         check("VP1 base 12 of S1" in full, True, "the hover text names the VP1 base")
         check('<span class="xlsx-igv-disabled"' in full, False, "library rows are plain, not greyed out as missing data")
 
+        print("\n[the page bar says what the site headers count along]")
+        note = m.note()
+        check("S1's VP1" in note and "not coordinates on a reference genome" in note, True,
+              "the note names the row the numbering follows and denies it is a genome coordinate")
+        noted = xlsx_html.xlsx_to_html(nt, project="p", samples_with_bams=bams, samples_with_vcfs=set(),
+                                       site_resolver=m.resolve, site_note=note)
+        check("S1&#x27;s VP1" in noted or "S1's VP1" in noted, True, "and it reaches the page")
+        check("S1" in xlsx_html.view_controls({}, [], note), True,
+              "a VP1 table has no loci, and the note still goes out")
+
         print("\n[the streamed renderer puts the locus on the cell]")
         win = xlsx_html.render_window(nt, 4, 4, None, "p", bams, set(),
                                       xlsx_html.DEFAULT_MAX_CELLS, xlsx_html.DEFAULT_MAX_ROWS,

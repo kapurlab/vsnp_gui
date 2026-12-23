@@ -217,6 +217,10 @@ def main() -> int:
     (proj / "project.json").write_text(json.dumps({"reference": "Ref"}))
     M._project_dir_for = lambda _c, _p: proj
     M._project_reference_dir = lambda _pd, _c: ref_dir
+    # A table's reference is resolved by name against the reference roots now,
+    # because it comes from the RUN rather than the project (FMDV mode changes
+    # the comparison lineage between runs): see test_snp_table_run_reference.py.
+    M.reference_roots = lambda _c: [ref_dir.parent]
     ctx = M.snp_table_filter_context("p1", str(run / "G2" / "G2_cascade1_table.xlsx"))
     check("a group table: available, its folder is its group",
           ctx["available"] and ctx["group"] == "G2" and not ctx["is_all"]
@@ -352,11 +356,12 @@ def main() -> int:
 
     print("[a SNP table downloads its reference's define filter]")
     # Requested 2026-11-19: the Reference Editor's Define Filter Download, on
-    # the SNP table page too. The link sits beside the page and names only the
-    # project; the server picks the file by vsnp3's rule.
+    # the SNP table page too. The link sits beside the page and carries the
+    # table it was clicked on, so the file follows the reference THAT run
+    # compared on; the server picks the file by vsnp3's rule.
     check("the page carries the link, hidden until the script places it",
           'id="xlsxDfDlWrap" hidden' in page and 'id="xlsxDfDl"' in page
-          and 'fltApi + "/download"' in page)
+          and 'fltApi + "/download?path=" + encodeURIComponent(TABLE_PATH)' in page)
     resp = M.snp_table_filter_download("p1")
     check("it serves the define filter itself",
           Path(resp.path).resolve() == book.resolve())

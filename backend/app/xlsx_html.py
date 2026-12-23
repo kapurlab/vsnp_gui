@@ -1553,8 +1553,12 @@ def render_window(
     max_table_bytes: int = None,
     aliases=None,
     site_resolver=None,
+    site_note: str = "",
 ) -> str:
     """Render a bounded window of a very large sheet in one streaming pass.
+
+    ``site_note``, when given, is one line for the page bar saying what the
+    site headers count along (see vp1_sites.Vp1Sites.note).
 
     ``site_resolver``, when given, is called as ``(row_stem, site)`` for a
     coloured cell whose site is not a genome locus (a VP1 table's `nt460`)
@@ -1781,6 +1785,7 @@ def render_window(
         "igv_withheld_stems": ambiguous,
         "unlinked": sorted(unlinked),
         "calls_only": sorted(calls_only),
+        "site_note": site_note,
         "title": title or xlsx_path.name,
         "filename": xlsx_path.name,
         "sheet": sheet_title,
@@ -1815,6 +1820,7 @@ def render_filtered_window(
     max_table_bytes: int = None,
     aliases=None,
     site_resolver=None,
+    site_note: str = "",
 ) -> dict:
     """Render a SNP table subset to a tree clade, in one streaming pass.
 
@@ -2087,7 +2093,7 @@ def render_filtered_window(
         win = render_window(
             xlsx_path, total_rows, total_cols, title, project,
             samples_with_bams, samples_with_vcfs, max_cells, max_rows,
-            max_table_bytes, aliases=aliases)
+            max_table_bytes, aliases=aliases, site_note=site_note)
         win["filter"] = {
             "ignored": ("this sheet has no locus columns, so it is not a "
                         "SNP table and the clade filter does not apply"),
@@ -2209,6 +2215,7 @@ def render_filtered_window(
     return {
         "unlinked": sorted(unlinked),
         "calls_only": sorted(calls_only),
+        "site_note": site_note,
         "title": title or xlsx_path.name,
         "filename": xlsx_path.name,
         "sheet": sheet_title,
@@ -2419,7 +2426,7 @@ def download_link(label: str, href: str | None) -> str:
             f'window.location.href=u.toString();return false;">{esc}</a>')
 
 
-def view_controls(loci: dict, row_samples: "list[str]") -> str:
+def view_controls(loci: dict, row_samples: "list[str]", site_note: str = "") -> str:
     """The view aids in the page bar: the identical-position toggle and the
     colour-marking hint.
 
@@ -2441,9 +2448,14 @@ def view_controls(loci: dict, row_samples: "list[str]") -> str:
     would blank the table, so it renders disabled with the reason on its
     tooltip — a control that comes and goes between views reads as broken.
     """
+    # What the site headers mean, when they are not genome coordinates (a VP1
+    # table's `nt226`). It goes out whether or not the view aids do: a VP1
+    # table has no loci, so it takes the early return below.
+    note = (f'<span class="xlsx-ctl-note">{html.escape(site_note)}</span>'
+            if site_note else "")
     n = sum(1 for s in (row_samples or []) if s)
     if not loci or n < 1:
-        return ""
+        return note
     if n >= 2:
         title = (
             f"Hide every position where all {n} shown samples have exactly "
@@ -2460,6 +2472,7 @@ def view_controls(loci: dict, row_samples: "list[str]") -> str:
         box = '<input type="checkbox" id="xlsxInvariant" disabled>'
         cls = "xlsx-ctl xlsx-ctl-off"
     return (
+        note +
         f'<label class="{cls}" title="{html.escape(title, quote=True)}">'
         f'{box} Hide identical positions</label>'
         '<span class="xlsx-ctl-note" id="xlsxInvariantNote"></span>'
@@ -2711,7 +2724,8 @@ def compose_page(window: dict, initial_rows: int = DEFAULT_INITIAL_ROWS,
         loci_json=_json_for_script(window["loci"]),
         samples_json=_json_for_script(window["row_samples"]),
         controls=view_controls(window.get("loci") or {},
-                               window.get("row_samples") or []),
+                               window.get("row_samples") or [],
+                               window.get("site_note") or ""),
     )
 
 
@@ -2726,6 +2740,7 @@ def xlsx_to_html(
     download_href: str | None = None,
     aliases=None,
     site_resolver=None,
+    site_note: str = "",
 ) -> str:
     """Render the first (active) sheet of an xlsx file as a self-contained HTML page.
 
@@ -2964,7 +2979,7 @@ def xlsx_to_html(
         project=html.escape(project or "", quote=True),
         loci_json=json.dumps(loci_map),
         samples_json=json.dumps(samples_list),
-        controls=view_controls(loci_map, samples_list),
+        controls=view_controls(loci_map, samples_list, site_note),
     )
     return page
 
@@ -4038,7 +4053,7 @@ _PAGE_TEMPLATE = """<!DOCTYPE html>
     var dfWrap = document.getElementById("xlsxDfDlWrap");
     var dfLink = document.getElementById("xlsxDfDl");
     if (dfWrap && dfLink) {{
-      dfLink.href = fltApi + "/download";
+      dfLink.href = fltApi + "/download?path=" + encodeURIComponent(TABLE_PATH);
       dfWrap.hidden = false;
     }}
   }}

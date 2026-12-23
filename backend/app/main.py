@@ -4408,11 +4408,26 @@ def _snp_table_filter_target(project: str, path: str) -> Dict[str, Any]:
         return {"available": False,
                 "reason": "Only a group's SNP table (step2/<run>/<group>/) can add to a group's filter."}
     group = parts[1]
-    ref_name = _project_reference(project_dir)
-    ref_dir = _project_reference_dir(project_dir, cfg)
+    # The reference THIS run compared on, which is not always the project's
+    # current one. In FMDV mode a project's samples sit on several lineage
+    # references and the comparison reference is chosen per run, so after
+    # comparing on SAT2-IX and then switching to O-ME-SA, opening the older
+    # SAT2-IX table reached for O-ME-SA's spreadsheets. The position tools
+    # usually failed loudly ("has no group named SAT2-IX-group", which reads
+    # like the file had changed); "Filter samples" needs only the reference,
+    # so it succeeded — and put the sample on the OTHER lineage's
+    # remove_from_analysis list, where nothing the user was looking at would
+    # ever show it (2026-12-23).
+    # The run records what it used (run_metadata.json); the project's own
+    # reference is the fallback for a run that has no record, which is every
+    # command-line run and every run made before that file was written.
+    run_dir = table.parent.parent
+    ref_name = _step2_read_run_metadata(run_dir)["reference"] or _project_reference(project_dir)
+    ref_dir = _reference_dir_named(cfg, ref_name)
     if not ref_name or ref_dir is None:
         return {"available": False, "group": group,
-                "reason": "This project's reference folder could not be found."}
+                "reason": ("The reference this comparison ran against could not be found"
+                           + (f" ({ref_name})." if ref_name else "."))}
     # Known from here on, whatever the define_filter holds: "Filter samples"
     # needs only the reference and its remove list.
     base = {"group": group, "reference": ref_name, "ref_dir": ref_dir,
@@ -4462,11 +4477,16 @@ def snp_table_filter_context(project: str, path: str = Query(...)):
 
 
 @app.get("/api/projects/{project}/snp-table-filter/download")
-def snp_table_filter_download(project: str):
-    """The project's reference's define_filter workbook, from a SNP table's
-    "Download define filter" link: the same file the Reference Editor's Define
-    Filter Download gives, chosen by vsnp3's own rule (define_filter_of), so it
-    is the one the next Step 2 run reads and the table's filter tools write.
+def snp_table_filter_download(project: str, path: str = Query("")):
+    """The define_filter workbook behind a SNP table's "Download define filter"
+    link: the same file the Reference Editor's Define Filter Download gives,
+    chosen by vsnp3's own rule (define_filter_of), so it is the one the next
+    Step 2 run reads and the table's filter tools write.
+
+    `path` is the table the link was clicked on, so the file follows the
+    reference THAT comparison ran against — in FMDV mode the project's current
+    comparison lineage is not always the one an older table was built on. No
+    path (an older page) falls back to the project's own reference.
 
     The link opens a tab, so a refusal is a readable page, never bare JSON."""
     from app import xlsx_html
@@ -4475,12 +4495,18 @@ def snp_table_filter_download(project: str):
         project_dir = _project_dir_for(cfg, project)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    target, why = sample_groups.define_filter_of(_project_reference_dir(project_dir, cfg))
+    ref_dir, ref_name = None, ""
+    if isinstance(path, str) and path:
+        ctx = _snp_table_filter_target(project, path)
+        ref_dir, ref_name = ctx.get("ref_dir"), ctx.get("reference") or ""
+    if ref_dir is None:
+        ref_dir, ref_name = _project_reference_dir(project_dir, cfg), _project_reference(project_dir)
+    target, why = sample_groups.define_filter_of(ref_dir)
     if target is None:
         return HTMLResponse(status_code=404, content=xlsx_html.message_page(
             "No define filter to download",
             f"There is no define filter to download: {why}.",
-            filename=_project_reference(project_dir) or "",
+            filename=ref_name or "",
             back_hint="Close this tab to return to the table. The Reference "
                       "Editor can create one from the template."))
     return _fresh_file_response(
@@ -13843,7 +13869,7 @@ def bootstrap():
 # about the deployment was wrong.
 #
 # So: if a change alters a single byte of rendered preview HTML, bump this.
-_XLSX_RENDER_VERSION = "23"  # 23: VP1 table cells carry a per-sample locus (22: VP1 site headers are sites, _nanopore rows resolve to the sample (21: "Download define filter" in the bar (20: "Add defining SNP…" and "Filter samples…" (19: the filter panel takes its rationale inline, no pop-ups (18: "Filter positions…" picks headers for the group's filter (17: column window)
+_XLSX_RENDER_VERSION = "24"  # 24: the page bar says what a VP1 site header counts along (23: VP1 table cells carry a per-sample locus (22: VP1 site headers are sites, _nanopore rows resolve to the sample (21: "Download define filter" in the bar (20: "Add defining SNP…" and "Filter samples…" (19: the filter panel takes its rationale inline, no pop-ups (18: "Filter positions…" picks headers for the group's filter (17: column window)
 #                                  (the windows themselves did not change — the ETag had to, so a
 #                                  browser holding the old page does not keep it on a 304)
 #                              16: windows record the rows drawn without reads; sample sets left the key
@@ -14585,6 +14611,9 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
     from app import vp1_sites
     vp1_map = vp1_sites.for_table(target, project_dir)
     site_resolver = vp1_map.resolve if vp1_map else None
+    # One line for the page bar saying what `nt226` counts along, since such a
+    # header is not a genome coordinate and used to be shown without a word.
+    site_note = vp1_map.note() if vp1_map else ""
     cached = _xlsx_cache_path(
         target, project,
         extra=("|".join(filter(None, [
@@ -14663,6 +14692,7 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
                     samples_with_bams, samples_with_vcfs, selection_samples,
                     xlsx_html.DEFAULT_MAX_CELLS, xlsx_html.DEFAULT_MAX_ROWS,
                     aliases=aliases, site_resolver=site_resolver,
+                    site_note=site_note,
                 )
             elif rows * cols <= xlsx_html.STREAM_ABOVE_CELLS:
                 # Small sheet: the original full-fidelity renderer, unchanged,
@@ -14673,6 +14703,7 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
                     samples_with_vcfs=samples_with_vcfs,
                     download_href=download_href,
                     aliases=aliases, site_resolver=site_resolver,
+                    site_note=site_note,
                 ))
             else:
                 # It fits, so render ALL of it — every row and every column.
@@ -14685,6 +14716,7 @@ def preview_xlsx(request: Request, project: str, path: str = Query(...), downloa
                     samples_with_bams, samples_with_vcfs,
                     xlsx_html.FULL_VIEW_MAX_CELLS, rows,
                     aliases=aliases, site_resolver=site_resolver,
+                    site_note=site_note,
                 )
         except xlsx_html.FilterMatchError as e:
             # Also a page: this is the one a real name mismatch between the tree

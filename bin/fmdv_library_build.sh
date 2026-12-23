@@ -18,9 +18,12 @@
 #   --nanofmdv DIR   an existing NanoFMDV checkout. Default: clone
 #                    github.com/rjorton/nanofmdv into <lib>/.source/nanofmdv.
 #   --threads N      blastn threads for the VP1 slicing (default 8).
-#   --offline        skip the one step that needs NCBI (the GenBank and GFF
-#                    annotations: Step 2's annotation row and IGV's gene track).
-#                    Run it again without --offline when the machine is online.
+#   --offline        skip the steps that need NCBI (the GenBank sync, and the
+#                    GenBank and GFF annotations: Step 2's annotation row and
+#                    IGV's gene track). Run it again without --offline when the
+#                    machine is online.
+#   --no-genbank     skip the GenBank sync only: the library is then NanoFMDV's
+#                    snapshot plus the shipped curated lists, and nothing else.
 #   --force          rebuild steps whose output is already there.
 #
 # Needs blastn, makeblastdb and sourmash on PATH. A checkout that carries its
@@ -38,6 +41,7 @@ LIB="${FMDV_LIB:-${HOME}/fmdv_refs}"
 SRC=""
 THREADS=8
 OFFLINE=0
+GENBANK=1
 FORCE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -48,6 +52,7 @@ while [[ $# -gt 0 ]]; do
     --threads)   THREADS="${2:?--threads needs a number}"; shift 2;;
     --threads=*) THREADS="${1#--threads=}"; shift;;
     --offline)   OFFLINE=1; shift;;
+    --no-genbank) GENBANK=0; shift;;
     --force)     FORCE=1; shift;;
     -h|--help)   sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0;;
     *) echo "fmdv_library_build: unknown option: $1" >&2; exit 2;;
@@ -148,6 +153,31 @@ if [[ -d "${CURATED}" ]] && compgen -G "${CURATED}/*.tsv" > /dev/null; then
     || say "3b/4 curated GenBank accessions: could not be added (the library is usable without them)"
 else
   say "3b/4 curated GenBank accessions: none shipped"
+fi
+
+# ---- 3c. everything GenBank has that the two sets above do not ------------------
+# The curated lists are one laboratory's accessions; this is the rest of
+# GenBank. NanoFMDV's collection is a snapshot of about 9,200 VP1 records while
+# GenBank holds roughly 17,400 FMDV records, 7,800 of them deposited since
+# 2020, and a site that never ran this would keep telling a current outbreak
+# isolate its nearest published relative is from the 1990s.
+#
+# It runs here, in the build, so a shared library is current the day it is
+# installed and current again every time this is run — which is what
+# `bdtools setup-databases <root flag> fmdv` does. Idempotent: records already
+# held, and records an earlier run rejected, are not fetched again, so a
+# refresh costs one search. Additive and never destructive, so a failure (NCBI
+# down, no network) leaves a usable library and says so.
+#
+# Before the typing database below, not after: that database is built from
+# these sets, and building it first would leave every new record unsearchable
+# until someone rebuilt it by hand.
+if [[ ${OFFLINE} -eq 1 || ${GENBANK} -eq 0 ]]; then
+  say "3c/4 GenBank sync: skipped"
+else
+  say "3c/4 GenBank sync (new records only; the first run on a fresh library takes a while)"
+  "${PY}" "${HERE}/fmdv_genbank_sync.py" --lib "${LIB}" --genomes --threads "${THREADS}" \
+    || say "3c/4 GenBank sync: could not finish (the library is usable without it; run the same command again when NCBI is reachable)"
 fi
 
 # ---- the typing database, made now ----------------------------------------------

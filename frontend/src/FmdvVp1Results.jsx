@@ -118,16 +118,22 @@ export default function FmdvVp1Results({
 
   return (
     <div>
-      <div className="vp1-row vp1-pick">
-        <span className="vp1-label" title="Each button is one tree build. Everything below belongs to whichever is picked.">
-          Tree to show:
-        </span>
-        {runs.map((r) => (
-          <button key={r.run_id} className={`ghost${r.run_id === selectedRun ? " active" : ""}`}
-            onClick={() => onSelectRun(r.run_id)} title={r.path || r.run_id}>
-            {runLabel(r)}
-          </button>
-        ))}
+      {/* One line per tree build used to be a button, which was fine for two
+          and unreadable for twenty: a project that types a few serotypes a
+          week stacks them across the pane. A list box holds any number in one
+          line, and it is what the Genome SNPs tab already uses to pick a
+          comparison. */}
+      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem" }}>
+        <label htmlFor="vp1-run-pick" style={{ fontWeight: 600, whiteSpace: "nowrap", fontSize: "0.9em" }}
+          title="Each line is one tree build, newest first. Everything below belongs to whichever is picked.">
+          Tree:
+        </label>
+        <select id="vp1-run-pick" value={selectedRun || ""} style={{ flex: 1 }}
+          onChange={(e) => onSelectRun(e.target.value)} title={run?.path || ""}>
+          {runs.map((r) => (
+            <option key={r.run_id} value={r.run_id}>{runLabel(r)}</option>
+          ))}
+        </select>
       </div>
       {run?.path ? <div className="note s2-folder s2-folder-selected">Folder: <span className="s2-folder-path">{run.path}</span></div> : null}
       {run?.state === "running" ? (

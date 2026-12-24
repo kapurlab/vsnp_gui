@@ -11,8 +11,13 @@ import { useEffect, useState } from "react";
 // Step 1 like a sample (app.seq_import). The flag stays: the shape is useful.
 
 export const INPUT_TABS = [
-  { id: "minknow", label: "MinKNOW run", icon: "▤", fmdvOnly: false,
-    line: "A run folder from the sequencer: one FASTQ per barcode, named from the sample sheet." },
+  // The tab's id stays "minknow" (it is the saved tab in every browser that
+  // has used one); the label does not. "MinKNOW" names Oxford Nanopore's
+  // sequencing software, which is not what a reader is looking for when they
+  // have nanopore reads to bring in — rule 1, the screen is named for the
+  // question it answers.
+  { id: "minknow", label: "Nanopore run", icon: "▤", fmdvOnly: false,
+    line: "A run folder from a nanopore sequencer (MinKNOW): one FASTQ per barcode, named from the sample sheet." },
   { id: "fastq", label: "FASTQ files", icon: "▦", fmdvOnly: false,
     line: "Read files you already have, on this computer or on the server." },
   { id: "sequences", label: "Sequences", icon: "≋", fmdvOnly: false,

@@ -124,6 +124,27 @@ def _step1_status_disk_save(step1_dir: Path, updates: Dict[str, list], present: 
     _STEP1_STATUS_DISK_MEMO.pop(str(step1_dir), None)
 
 
+def _forget_step1_caches(step1_dir: Path) -> None:
+    """Drop every remembered answer about this project's Step 1 folder.
+
+    Switching reference-choice sets (app.step1_sets) moves finished results in
+    and out of the sample folders. Every cache here is keyed on a sample
+    folder's own mtime, which such a move changes, so this is belt and braces —
+    except for the QC rows, which are held in memory per step1 folder and would
+    otherwise keep showing the set that has just been put away.
+    """
+    prefix = str(step1_dir) + os.sep
+    for key in [k for k in _STEP1_STATUS_CACHE if k.startswith(prefix)]:
+        _STEP1_STATUS_CACHE.pop(key, None)
+    _STEP1_STATUS_DISK_MEMO.pop(str(step1_dir), None)
+    try:
+        step1_index.invalidate(step1_dir)
+    except Exception:  # a cache that cannot be cleared must not fail a run
+        pass
+    with _QC_STATE_LOCK:
+        _QC_SCANS.pop(str(step1_dir), None)
+
+
 def _step1_status_from_disk(stored: Any, dir_mtime: Optional[int]) -> Optional[Dict[str, Any]]:
     """The cached fields of one stored sample, when its key still matches."""
     if not (isinstance(stored, list) and len(stored) == 2 and dir_mtime is not None):
@@ -160,6 +181,7 @@ from app import vp1_groups
 from app import igv_annotation
 from app import sample_groups
 from app import step1_index
+from app import step1_sets
 from app import stats_workbooks
 from app.fanout import fan_out
 from app.step2_staging import removal_keys, removals_that_bite, stage_step2_vcfs, vsnp3_would_remove
@@ -8254,6 +8276,12 @@ def fmdv_project_set(project: str, payload: FmdvModePayload):
         elif _project_mode(project_dir) == "fmdv":
             updates["qc_thresholds"] = None   # back to the user's defaults
     if payload.scope is not None:
+        # Before the project's scope changes: write down which choice the
+        # results already on disk belong to, or they would be labelled with
+        # the new one and the next Run would delete them as its own
+        # (app.step1_sets.pin_live).
+        if _project_mode(project_dir) == "fmdv":
+            step1_sets.pin_live(project_dir)
         updates["fmdv_scope"] = _require_fmdv_scope(payload.scope)
     if payload.step2_reference is not None:
         # The comparison reference: one of the lineage references samples were
@@ -8266,6 +8294,105 @@ def fmdv_project_set(project: str, payload: FmdvModePayload):
     if updates:
         update_project_meta(project_dir, updates)
     return fmdv_project_get(project)
+
+
+class Step1SetPayload(BaseModel):
+    key: str
+
+
+def _step1_sets_guard(step1_dir: Path) -> None:
+    """Refuse to move results about while Step 1 is working on them."""
+    if _grab_running(step1_dir):
+        raise HTTPException(status_code=409, detail=(
+            "A Grab is still staging FASTQs into Step 1. Wait for it to finish, "
+            "then switch."))
+    job_id_path = step1_dir / ".step1_job_id"
+    if job_id_path.exists():
+        try:
+            job_id = job_id_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            job_id = ""
+        if job_id:
+            job = job_manager.get_job(job_id)
+            if job and job.get("status") == "running":
+                raise HTTPException(status_code=409, detail=(
+                    "Step 1 is running. Wait for it to finish before switching "
+                    "to another reference choice."))
+    if _wrapper_process_alive(step1_dir / "run_step1.sh"):
+        raise HTTPException(status_code=409, detail=(
+            "Step 1 is running. Wait for it to finish before switching to "
+            "another reference choice."))
+
+
+def _step1_sets_dirs(project: str) -> tuple:
+    cfg = load_config()
+    project_dir = _project_dir_for(cfg, project)
+    if not project_dir.exists():
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project_dir, project_dir / "step1"
+
+
+@app.get("/api/projects/{project}/step1/sets")
+def step1_sets_list(project: str):
+    """The reference choices this project holds Step 1 results for.
+
+    Only FMDV mode has them: an ordinary vSNP project runs on the one reference
+    its project was made with, so it always answers with an empty list and the
+    Step 1 Results panel shows no picker at all.
+    """
+    project_dir, step1_dir = _step1_sets_dirs(project)
+    if _project_mode(project_dir) != "fmdv" or not step1_dir.is_dir():
+        return {"live": "", "live_scope": "", "sets": []}
+    return step1_sets.list_sets(project_dir, step1_dir)
+
+
+@app.post("/api/projects/{project}/step1/sets/select")
+def step1_sets_select(project: str, payload: Step1SetPayload):
+    """Show another reference choice's Step 1 results. Nothing is re-run.
+
+    The results of the choice on screen are put away under their own name and
+    the chosen one is brought back, which is a rename of finished files. The
+    project's scope follows the choice, so the Step 1 panel above agrees with
+    the results below.
+    """
+    project_dir, step1_dir = _step1_sets_dirs(project)
+    if _project_mode(project_dir) != "fmdv":
+        raise HTTPException(status_code=400, detail=(
+            "Reference-choice sets belong to FMDV mode."))
+    key = (payload.key or "").strip()
+    state = step1_sets.list_sets(project_dir, step1_dir)
+    row = next((r for r in state["sets"] if r["key"] == key), None)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"No Step 1 results kept under {key!r}")
+    _step1_sets_guard(step1_dir)
+    scope = _require_fmdv_scope(row.get("scope") or "FMDV")
+    with _STEP1_DISPATCH_LOCK:
+        step1_sets.switch(project_dir, step1_dir, key, scope)
+    update_project_meta(project_dir, {
+        "fmdv_scope": scope,
+        "display_name": (f"{project}_FMDV" if scope == "FMDV"
+                         else f"{project}_{scope.replace('/', '-')}"),
+    })
+    _forget_step1_caches(step1_dir)
+    return step1_sets.list_sets(project_dir, step1_dir)
+
+
+@app.post("/api/projects/{project}/step1/sets/delete")
+def step1_sets_delete(project: str, payload: Step1SetPayload):
+    """Throw away one reference choice's kept results (never the one on screen).
+
+    Each set is a full set of alignments, so a project that has tried several
+    references carries several copies of every BAM. This is how that space is
+    given back.
+    """
+    project_dir, step1_dir = _step1_sets_dirs(project)
+    key = (payload.key or "").strip()
+    _step1_sets_guard(step1_dir)
+    if not step1_sets.delete_set(project_dir, key):
+        raise HTTPException(status_code=400, detail=(
+            "That is the reference choice now on screen, or it keeps no results. "
+            "Switch to another choice first."))
+    return step1_sets.list_sets(project_dir, step1_dir)
 
 
 @app.post("/api/projects/{project}/step1/run")
@@ -8464,6 +8591,16 @@ def _step1_dispatch(
         fmdv_primers = _fmdv_primer_set(Path(fmdv_lib), project_dir)
         ref_arg = ""
         payload.reference = None
+        # Results belong to the reference choice that made them. If this run
+        # uses a different scope from the results now on disk, the old ones are
+        # put away under their own name first (app.step1_sets) and whatever was
+        # kept for THIS scope is brought back, so the batch's per-sample
+        # cleanup deletes only this choice's own earlier run. Nothing is lost,
+        # and Step 1 Results can be switched between the two without running
+        # anything again.
+        _step1_set_change = step1_sets.ensure_scope_live(project_dir, step1_dir, fmdv_scope)
+        if _step1_set_change.get("switched"):
+            _forget_step1_caches(step1_dir)
         update_project_meta(project_dir, {"fmdv_scope": fmdv_scope,
                                           "display_name": (f"{project}_FMDV" if fmdv_scope == "FMDV"
                                                            else f"{project}_{fmdv_scope.replace('/', '-')}")})

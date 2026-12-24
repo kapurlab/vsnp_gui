@@ -16,7 +16,7 @@ The inputs, all public:
 
 | input | what it is | how it enters |
 |---|---|---|
-| `20261114_SAT1_run1` | a MinKNOW-style run folder of three barcodes built from the SRR34371563 nanopore reads, with a sample sheet | MinKNOW run tab |
+| `20261114_SAT1_run1` | a MinKNOW-style run folder of three barcodes built from the SRR34371563 nanopore reads, with a sample sheet | Nanopore run tab |
 | `SRR18685705` | an Illumina pair from the Kenya 2016 study, in a folder on the server | FASTQ files tab |
 | `EU448369` | a GenBank genome, O1/BFS 1860/UK/67 | Sequences tab, by accession |
 | `lab_consensus_O.fasta` | a complete genome FASTA standing in for a consensus from another laboratory (GenBank HM625673) | Sequences tab, dropped as a file |
@@ -61,9 +61,9 @@ sequence rather than reads: a FASTA, a GenBank record, or an accession.
 And public reads from the Sequence Read Archive. Whatever the source, the
 reads land on the right, under Ready to run.
 
-## Scene 4. A MinKNOW run (45 s)
+## Scene 4. A nanopore run (45 s)
 
-Do: MinKNOW run tab. Paste `/home/vxk1/fmdv_run_test/20261114_SAT1_run1`.
+Do: Nanopore run tab. Paste `/home/vxk1/fmdv_run_test/20261114_SAT1_run1`.
 Preview. Hold on the table of three barcodes with their names. Import.
 Wait for "Imported". Open the "?" once, briefly, then close it.
 

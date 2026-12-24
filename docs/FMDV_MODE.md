@@ -213,6 +213,41 @@ Picking a node above a genome means "closest available within this node,
 chosen per sample". That is what makes "SAT1" safe where a single fixed SAT1
 genome is not.
 
+### One set of results per scope
+
+Changing the scope means every sample has to be aligned again, against a
+different genome, and the two sets of answers are answers about different
+things. Until v0.4.198 that left two bad outcomes: Run skipped every finished
+sample (so nothing happened at all), or Force re-run deleted the first set to
+make the second.
+
+Now each scope keeps its own **reference-choice set** (`app/step1_sets.py`).
+The set being looked at is the live one: it sits in the sample folders exactly
+where vsnp3 wrote it, so Step 2, the reports, IGV, the status endpoint and the
+QC scan know nothing about sets and work as they always have. The others wait
+in `<project>/.step1_sets/<key>/<sample>/` — outside `step1/`, so no walk of a
+sample folder can reach them — and `<project>/.step1_sets/<key>/_project/`
+holds that run's own `FMDV_run_report`.
+
+* `Step 1 Results` carries a **Reference choice** list once a project has more
+  than one. Picking another one renames finished files in and out: nothing is
+  re-run, and the project's scope follows the choice, so the Step 1 panel
+  above agrees with the results below.
+* Changing the scope in the Step 1 picker says, there and then, that it is a
+  different choice from the results on screen and that both will be kept.
+* What moves with a set is only what a run wrote: `alignment_*/`, the stats
+  workbook, the consensus and VP1 FASTAs, the four `fmdv_*.json` records, the
+  clipped reads, the logs, `.provenance/`, `vcf_edits/` and the sample's
+  report. The reads, and anything saying what the sample IS
+  (`imported_sequence.json`, `fmdv_import.json`, `*_imported.*`), stay in the
+  sample folder and are shared by every set, so the list of samples never
+  changes when the choice does.
+* Each set is a full set of alignments. `The choices this project keeps`, under
+  the list, says so and offers to delete one.
+* Ordinary vSNP projects have no sets at all: the endpoints answer with an
+  empty list, no `.step1_sets` folder is ever made, and the layout is the one
+  they have always had.
+
 ## What happens in Step 1
 
 Inside the batch, per sample directory, before `vsnp3_step1.py`:
@@ -368,7 +403,7 @@ cannot.
 
 ## The Inputs panel
 
-The Inputs pane shows one way in at a time: a row of tabs, MinKNOW run,
+The Inputs pane shows one way in at a time: a row of tabs, Nanopore run,
 FASTQ files, Sequences (FMDV mode only) and SRA, in the order a lab reaches
 for them, with the last tab used remembered per browser and the sequencer's
 run folder as the default in an FMDV project. Each tab carries one sentence
@@ -381,7 +416,7 @@ Step 1 panel's; Quarantine folds to one line with its count and opens
 when it holds something. Stock mode sees the same panel without the
 Sequences tab.
 
-## Importing a MinKNOW run
+## Importing a nanopore run
 
 vsnp3 takes one read file per sample and the Inputs page lists `download/`
 one file per sample. MinKNOW writes `fastq_pass/barcodeNN/` with each

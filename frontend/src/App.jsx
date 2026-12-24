@@ -944,6 +944,15 @@ export default function App() {
   const [fmdvLineages, setFmdvLineages] = useState(null);
   const [fmdvScope, setFmdvScope] = useState("FMDV");
   const fmdvOn = fmdvInfo?.mode === "fmdv";
+  // Step 1 results kept per reference choice (app/step1_sets.py). Changing
+  // the scope from Auto to a serotype or one genome means every sample has to
+  // be aligned again, and the answers are about a different reference: both
+  // sets are kept, and this is the list of them, newest first, the live one
+  // first of all. Empty in an ordinary vSNP project, where there is one
+  // reference and nothing to pick between.
+  const [step1Sets, setStep1Sets] = useState({ live: "", live_scope: "", sets: [] });
+  const [step1SetBusy, setStep1SetBusy] = useState(false);
+  const [step1SetMsg, setStep1SetMsg] = useState("");
   // The Inputs panel shows one source at a time (InputsTabs.jsx).
   const [inputTab, setInputTab] = useInputTab(fmdvOn);
   const [newProjectName, setNewProjectName] = useState("");
@@ -3873,6 +3882,8 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     setFmdvInfo(null);
+    setStep1Sets({ live: "", live_scope: "", sets: [] });
+    setStep1SetMsg("");
     if (!selectedProject) return () => { cancelled = true; };
     (async () => {
       try {
@@ -3883,6 +3894,7 @@ export default function App() {
         setFmdvInfo(info);
         if (info.mode === "fmdv") {
           setFmdvScope(info.scope || "FMDV");
+          loadStep1Sets(selectedProject);
           // The Step 2 comparison reference is vsnp_gui's ordinary project
           // reference; seed the run's reference state from it.
           if (info.step2_reference) setReference(info.step2_reference);
@@ -3914,6 +3926,71 @@ export default function App() {
         }
       }
     } catch (e) { setStep1StatusError(`FMDV mode: ${e.message || e}`); }
+  }
+
+  async function loadStep1Sets(proj) {
+    const name = proj || selectedProjectRef.current || selectedProject;
+    if (!name) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(name)}/step1/sets`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (selectedProjectRef.current === name) setStep1Sets(data);
+    } catch { /* the picker simply does not appear */ }
+  }
+
+  // Switch which reference choice's Step 1 results are on screen. Nothing is
+  // re-run: the backend puts one set away and brings the other back, then the
+  // panels that read Step 1 are told to look again.
+  async function selectStep1Set(key) {
+    if (!selectedProject || !key || key === step1Sets.live) return;
+    setStep1SetBusy(true);
+    setStep1SetMsg("");
+    try {
+      const res = await fetch(`${API_BASE}/api/projects/${selectedProject}/step1/sets/select`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key }),
+      });
+      if (!res.ok) { setStep1SetMsg((await res.text()).slice(0, 300)); return; }
+      const data = await res.json();
+      setStep1Sets(data);
+      setFmdvScope(data.live_scope || "FMDV");
+      try {
+        const info = await fetch(`${API_BASE}/api/projects/${selectedProject}/fmdv`);
+        if (info.ok) setFmdvInfo(await info.json());
+      } catch { /* the scope picker catches up on the next load */ }
+      await loadQC({ refresh: true });
+      loadStep1Status();
+    } catch (e) {
+      setStep1SetMsg(e.message || String(e));
+    } finally {
+      setStep1SetBusy(false);
+    }
+  }
+
+  async function deleteStep1Set(key, label) {
+    if (!selectedProject || !key) return;
+    const ok = await askOnPage({
+      title: "Throw away these results?",
+      message: `${label} keeps a full set of alignments for this project. Deleting it frees that space `
+        + "and cannot be undone. The samples and their reads are untouched, and the choice can be run again.",
+      okLabel: "Delete them",
+    });
+    if (!ok) return;
+    setStep1SetBusy(true);
+    setStep1SetMsg("");
+    try {
+      const res = await fetch(`${API_BASE}/api/projects/${selectedProject}/step1/sets/delete`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key }),
+      });
+      if (!res.ok) { setStep1SetMsg((await res.text()).slice(0, 300)); return; }
+      setStep1Sets(await res.json());
+    } catch (e) {
+      setStep1SetMsg(e.message || String(e));
+    } finally {
+      setStep1SetBusy(false);
+    }
   }
 
   useEffect(() => {
@@ -4230,6 +4307,9 @@ export default function App() {
       // this they showed the project as it was before the run.
       const proj = selectedProjectRef.current;
       if (proj && fmdvInfo?.mode === "fmdv") {
+        // A run under a new scope creates a set of its own; the picker has to
+        // show it, and show which one is now live.
+        loadStep1Sets(proj);
         fetch(`${API_BASE}/api/projects/${proj}/fmdv`)
           .then((res) => (res.ok ? res.json() : null))
           .then((info) => { if (info && selectedProjectRef.current === proj) setFmdvInfo(info); })
@@ -4976,6 +5056,17 @@ export default function App() {
   // FMDV mode splits the comparisons by kind: VP1 tree runs belong to the VP1
   // tab, vsnp3 comparisons to the Genome SNPs tabs. The selected run follows
   // the tab, newest of its kind.
+  // One line for a reference-choice set: what was chosen, how many samples it
+  // holds results for, and when they were made.
+  function step1SetTitle(r) {
+    const when = r.when ? new Date(r.when * 1000) : null;
+    const stamp = when && !Number.isNaN(when.getTime())
+      ? ` · ${when.toLocaleDateString()} ${when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+      : "";
+    const n = r.samples || 0;
+    return `${r.label} · ${n} sample${n === 1 ? "" : "s"}${stamp}`;
+  }
+
   const isVp1Run = (r) => /_VP1-tree(?:-|$)/.test(r?.run_id || "");
   const vp1Runs = useMemo(() => step2Runs.filter(isVp1Run), [step2Runs]);
   const genomeRuns = useMemo(() => (fmdvOn ? step2Runs.filter((r) => !isVp1Run(r)) : step2Runs), [step2Runs, fmdvOn]);
@@ -10324,6 +10415,19 @@ export default function App() {
                   onChange={(s) => { setFmdvScope(s); setFmdvMode(true, s); }}
                 />
               ) : null}
+              {/* The scope has been changed away from the results on screen.
+                  Say what Run will do before it is clicked: a different
+                  reference means every sample is aligned again, and the
+                  results already made are kept, not replaced. */}
+              {fmdvOn && step1Sets.live_scope && fmdvScope !== step1Sets.live_scope ? (
+                <div className="note" style={{ fontSize: "0.85em", marginTop: "0.4em" }}>
+                  This is a different reference choice from the results now in <b>Step 1 Results</b>,
+                  {" "}which are <b>{(step1Sets.sets || []).find((r) => r.live)?.label || step1Sets.live_scope}</b>.
+                  {" "}<b>Run</b> aligns the samples again against this choice and keeps the other results:
+                  both appear in the <b>Reference choice</b> list in Step 1 Results, and you can switch
+                  between them without running anything again.
+                </div>
+              ) : null}
             </div>
             <div className="block">
               <label className="checkbox">
@@ -10798,6 +10902,49 @@ export default function App() {
                         : "No stats loaded yet."}
                   </div>
                 )}
+                {fmdvOn && (step1Sets.sets || []).length > 1 ? (
+                  <div className="row" style={{ alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <label htmlFor="step1-set-pick" style={{ fontWeight: 600, whiteSpace: "nowrap", fontSize: "0.9em" }}
+                      title="Each line is one reference choice this project has been run under. The results below are that choice's.">
+                      Reference choice:
+                    </label>
+                    <select id="step1-set-pick" value={step1Sets.live} disabled={step1SetBusy}
+                      style={{ flex: 1, minWidth: "14rem" }}
+                      onChange={(e) => selectStep1Set(e.target.value)}>
+                      {(step1Sets.sets || []).map((r) => (
+                        <option key={r.key} value={r.key}>{step1SetTitle(r)}</option>
+                      ))}
+                    </select>
+                    {step1SetBusy ? <span className="muted" style={{ fontSize: "0.85em" }}>Switching… <Elapsed /></span> : null}
+                  </div>
+                ) : null}
+                {fmdvOn && (step1Sets.sets || []).length > 1 ? (
+                  <div className="muted" style={{ fontSize: "0.85em" }}>
+                    Every choice&apos;s results are kept. Switching between them runs nothing again; Step 2, the
+                    reports and IGV all read whichever choice is shown here.
+                    <details style={{ marginTop: "0.25em" }}>
+                      <summary>The choices this project keeps</summary>
+                      <div style={{ padding: "0.25em 0" }}>
+                        Each one holds a full set of alignments, so several of them take several times the space.
+                        <ul style={{ margin: "0.4em 0 0 1.1em" }}>
+                          {(step1Sets.sets || []).map((r) => (
+                            <li key={r.key}>
+                              {step1SetTitle(r)}{r.live ? " — shown now" : null}{" "}
+                              {!r.live ? (
+                                <button className="ghost" style={{ fontSize: "0.8em" }} disabled={step1SetBusy}
+                                  onClick={() => deleteStep1Set(r.key, r.label)}
+                                  title="Throw away this choice's kept results and free the space. The samples and their reads are untouched.">
+                                  Delete…
+                                </button>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </details>
+                  </div>
+                ) : null}
+                {step1SetMsg ? <div className="note error">{step1SetMsg}</div> : null}
                 <div className="row" style={{ alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
                   <label className="checkbox">
                     <input
